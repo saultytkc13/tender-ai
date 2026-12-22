@@ -54,7 +54,7 @@
         </div>
       </div>
 
-      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;">
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;">
         <div>
           <label style="font-size:0.82rem;font-weight:500;color:var(--muted);display:block;margin-bottom:4px;">Estimated Value (₹)</label>
           <input name="tender_value" placeholder="e.g. 50 Lakhs"
@@ -118,12 +118,12 @@
         </div>
         <div>
           <label style="font-size:0.82rem;font-weight:500;color:var(--muted);display:block;margin-bottom:4px;">Turnover Override (₹ Lakhs)</label>
-          <input name="override_turnover" type="number" placeholder="e.g. 200"
+          <input name="override_turnover" type="number" step="any" min="0" placeholder="e.g. 200"
             style="width:100%;padding:10px 14px;border:1px solid var(--border);border-radius:10px;font-size:0.9rem;margin-bottom:14px;">
         </div>
         <div>
           <label style="font-size:0.82rem;font-weight:500;color:var(--muted);display:block;margin-bottom:4px;">Experience Override (years)</label>
-          <input name="override_experience" type="number" placeholder="e.g. 5"
+          <input name="override_experience" type="number" step="any" min="0" placeholder="e.g. 5"
             style="width:100%;padding:10px 14px;border:1px solid var(--border);border-radius:10px;font-size:0.9rem;margin-bottom:14px;">
         </div>
         <div>
@@ -206,9 +206,15 @@
      ================================================================ #}
   {% if show_questions %}
 
-  <form method="POST" action="/analyze">
+  <form method="POST" action="/analyze"
+    onsubmit="var b=this.querySelector('button[type=submit]');b.disabled=true;b.textContent='⏳ Generating analysis...';b.style.opacity='0.7';">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="step" value="answers">
+    <input type="hidden" name="tender_id" value="{{ tender_id }}">
+    <input type="hidden" name="questions_json" value="{{ questions_json }}">
+    {% for name, value in overrides.items() %}
+    <input type="hidden" name="{{ name }}" value="{{ value }}">
+    {% endfor %}
 
     <div style="background:var(--white);border-radius:14px;padding:24px;border:1px solid var(--border);margin-bottom:20px;">
       <h2 style="font-family:'Sora',sans-serif;font-size:1.1rem;font-weight:700;margin:0 0 4px;">📋 Clarifying Questions</h2>
@@ -237,12 +243,12 @@
           style="width:100%;max-width:200px;padding:10px 14px;border:1px solid var(--border);border-radius:10px;font-size:0.9rem;background:white;">
           <option value="">Select</option>
           {% for opt in q.options %}
-          <option value="{{ opt }}">{{ opt }}</option>
+          <option value="{{ opt }}" {% if answers.get(q.id) == opt %}selected{% endif %}>{{ opt }}</option>
           {% endfor %}
         </select>
 
         {% elif q.input_type == 'number' %}
-        <input name="answer_{{ q.id }}" type="number" required placeholder="Enter number"
+        <input name="answer_{{ q.id }}" type="number" step="any" required placeholder="Enter number" value="{{ answers.get(q.id, '') }}"
           style="width:100%;max-width:300px;padding:10px 14px;border:1px solid var(--border);border-radius:10px;font-size:0.9rem;">
 
         {% elif q.input_type == 'select' %}
@@ -250,19 +256,19 @@
           style="width:100%;max-width:300px;padding:10px 14px;border:1px solid var(--border);border-radius:10px;font-size:0.9rem;background:white;">
           <option value="">Select</option>
           {% for opt in q.options %}
-          <option value="{{ opt }}">{{ opt }}</option>
+          <option value="{{ opt }}" {% if answers.get(q.id) == opt %}selected{% endif %}>{{ opt }}</option>
           {% endfor %}
         </select>
 
         {% else %}
-        <input name="answer_{{ q.id }}" type="text" required placeholder="Your answer"
+        <input name="answer_{{ q.id }}" type="text" required placeholder="Your answer" maxlength="500" value="{{ answers.get(q.id, '') }}"
           style="width:100%;padding:10px 14px;border:1px solid var(--border);border-radius:10px;font-size:0.9rem;">
         {% endif %}
       </div>
       {% endfor %}
     </div>
 
-    <button type="submit" onclick="this.disabled=true;this.textContent='⏳ Generating analysis...';this.style.opacity='0.7';this.form.submit();"
+    <button type="submit"
       style="width:100%;padding:14px;background:var(--blue);color:white;border:none;border-radius:10px;
              font-family:'Sora',sans-serif;font-size:0.95rem;font-weight:700;cursor:pointer;
              transition:background 0.2s,opacity 0.2s;">
@@ -299,6 +305,12 @@
 
   <div style="background:var(--white);border-radius:14px;padding:24px;border:1px solid var(--border);margin-bottom:20px;">
     <h2 style="font-family:'Sora',sans-serif;font-size:1.2rem;font-weight:700;margin:0 0 16px;">🎯 Analysis Complete</h2>
+
+{% if result.coverage and result.coverage.note %}
+    <div style="background:#fef9c3;border:1px solid #fde68a;border-radius:10px;padding:12px 14px;margin-bottom:16px;font-size:0.85rem;color:#854d0e;">
+      ⚠️ {{ result.coverage.note }}
+    </div>
+    {% endif %}
 
     <!-- Recommendation -->
     <div class="{{ dec_class }}" style="text-align:center;padding:20px;border-radius:12px;margin-bottom:20px;">
@@ -401,7 +413,7 @@
             </td>
             <td style="padding:8px 10px;font-size:0.75rem;color:var(--muted);">
               {% if item.citation and item.citation.found %}
-                Pg {{ item.citation.page }}{% if item.citation.section %} · {{ item.citation.section }}{% endif %}
+                {% if item.citation.page %}Pg {{ item.citation.page }}{% else %}Line {{ item.citation.line }}{% endif %}{% if item.citation.section %} · {{ item.citation.section }}{% endif %}
               {% elif item.citation and not item.citation.found %}
                 Needs verification
               {% else %}
@@ -432,6 +444,9 @@
       {% if risk.mitigation %}
       <div style="font-size:0.82rem;color:var(--blue);">💡 {{ risk.mitigation }}</div>
       {% endif %}
+      <div style="font-size:0.75rem;color:var(--muted);margin-top:4px;">
+        {% if risk.citation and risk.citation.found %}📌 {% if risk.citation.page %}Pg {{ risk.citation.page }}{% else %}Line {{ risk.citation.line }}{% endif %}{% else %}Needs verification{% endif %}
+      </div>
     </div>
     {% endfor %}
   </div>

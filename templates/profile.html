@@ -101,12 +101,12 @@
       <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;">
         <div>
           <label for="annual_turnover_lakhs" style="font-size:0.82rem;font-weight:500;color:var(--muted);display:block;margin-bottom:4px;">Annual Turnover (₹ Lakhs)</label>
-          <input id="annual_turnover_lakhs" name="annual_turnover_lakhs" type="number" value="{{ p.annual_turnover_lakhs or '' }}"
+          <input id="annual_turnover_lakhs" name="annual_turnover_lakhs" type="number" step="any" min="0" value="{{ p.annual_turnover_lakhs or '' }}"
             style="width:100%;padding:10px 14px;border:1px solid var(--border);border-radius:10px;font-size:0.9rem;margin-bottom:14px;">
         </div>
         <div>
           <label for="years_experience" style="font-size:0.82rem;font-weight:500;color:var(--muted);display:block;margin-bottom:4px;">Years of Experience</label>
-          <input id="years_experience" name="years_experience" type="number" value="{{ p.years_experience or '' }}"
+          <input id="years_experience" name="years_experience" type="number" step="any" min="0" value="{{ p.years_experience or '' }}"
             style="width:100%;padding:10px 14px;border:1px solid var(--border);border-radius:10px;font-size:0.9rem;margin-bottom:14px;">
         </div>
         <div>

@@ -12,8 +12,14 @@ Handles all Supabase database operations:
 Uses SUPABASE_SERVICE_ROLE_KEY (bypasses RLS).
 """
 
+import hashlib
 import os
+import re
+from datetime import datetime, timedelta, timezone
+
 from supabase import create_client, Client
+
+RESET_TOKEN_LIFETIME = timedelta(hours=1)
 
 
 def get_admin_client() -> Client:
@@ -48,6 +54,16 @@ def get_company_profile(user_id: str) -> dict | None:
         return None
 
 
+def _number(value):
+    """The first number in the input ("2,500 lakhs" -> 2500), or 0."""
+    match = re.search(r"\d+(?:\.\d+)?(?:e\+?\d{1,2})?", str(value or "").replace(",", ""), re.IGNORECASE)
+    if not match:
+        return 0
+    number = float(match.group())
+    # Whole numbers go as ints so integer columns accept them.
+    return int(number) if number.is_integer() else number
+
+
 def save_company_profile(user_id: str, data: dict) -> dict:
     """Create or update company profile. Returns {success, error?}."""
     try:
@@ -72,9 +88,9 @@ def save_company_profile(user_id: str, data: dict) -> dict:
             "msme_available": bool(data.get("msme_available", False)),
             "iso_available": bool(data.get("iso_available", False)),
             "gem_seller": bool(data.get("gem_seller", False)),
-            "annual_turnover_lakhs": float(data.get("annual_turnover_lakhs", data.get("turnover", 0)) or 0),
-            "years_experience": float(data.get("years_experience", data.get("experience", 0)) or 0),
-            "employee_count": int(data.get("employee_count", 0) or 0),
+            "annual_turnover_lakhs": _number(data.get("annual_turnover_lakhs", data.get("turnover", 0))),
+            "years_experience": _number(data.get("years_experience", data.get("experience", 0))),
+            "employee_count": int(_number(data.get("employee_count", 0))),
             "domain": data.get("domain", ""),
             "sub_domains": sub_domains,
             "certifications": data.get("certifications", ""),
@@ -138,13 +154,14 @@ def save_tender(user_id: str, data: dict) -> dict:
         return {"success": False, "error": str(e)}
 
 
-def get_tender(tender_id: str) -> dict | None:
-    """Get a single tender by ID."""
+def get_tender(tender_id: str, user_id: str) -> dict | None:
+    """Get a tender by ID, only if it belongs to this user."""
     try:
         admin = get_admin_client()
         result = admin.table("tenders") \
                       .select("*") \
                       .eq("id", tender_id) \
+                      .eq("user_id", user_id) \
                       .execute()
         return result.data[0] if result.data else None
     except Exception as e:
@@ -240,8 +257,8 @@ def get_dashboard_stats(user_id: str) -> dict:
         last_analysis = None
 
         if history:
-            elig_scores = [h["eligibility_score"] for h in history if h.get("eligibility_score")]
-            fit_scores = [h["fit_score"] for h in history if h.get("fit_score")]
+            elig_scores = [h["eligibility_score"] for h in history if h.get("eligibility_score") is not None]
+            fit_scores = [h["fit_score"] for h in history if h.get("fit_score") is not None]
             avg_elig = round(sum(elig_scores) / len(elig_scores)) if elig_scores else 0
             avg_fit = round(sum(fit_scores) / len(fit_scores)) if fit_scores else 0
             last_analysis = history[0]
@@ -277,17 +294,23 @@ def create_lead(user_id: str, analysis_id: str, data: dict) -> dict:
         analysis = get_analysis(analysis_id, user_id)
         profile = get_company_profile(user_id)
 
+        profile = profile or {}
+        analysis = analysis or {}
+
+        def pick(key, *fallbacks):
+            return next((v for v in (data.get(key), *fallbacks) if v not in (None, "")), "")
+
         record = {
             "user_id": user_id,
             "analysis_id": analysis_id,
-            "company_name": data.get("company_name", profile.get("company_name", "") if profile else ""),
+            "company_name": pick("company_name", profile.get("company_name")),
             "contact_name": data.get("contact_name", ""),
-            "email": data.get("email", profile.get("company_email", "") if profile else ""),
-            "phone": data.get("phone", profile.get("phone", "") if profile else ""),
-            "tender_title": data.get("tender_title", analysis.get("tender_title", "") if analysis else ""),
-            "tender_deadline": data.get("tender_deadline", analysis.get("tender_deadline", "") if analysis else ""),
-            "fit_score": data.get("fit_score", analysis.get("fit_score") if analysis else None),
-            "recommendation": data.get("recommendation", analysis.get("recommendation", "") if analysis else ""),
+            "email": pick("email", profile.get("company_email"), data.get("account_email")),
+            "phone": pick("phone", profile.get("phone")),
+            "tender_title": pick("tender_title", analysis.get("tender_title")),
+            "tender_deadline": pick("tender_deadline", analysis.get("tender_deadline")),
+            "fit_score": data.get("fit_score", analysis.get("fit_score")),
+            "recommendation": pick("recommendation", analysis.get("recommendation")),
             "status": "expert_review_requested",
             "notes": data.get("notes", ""),
         }
@@ -399,7 +422,8 @@ def get_admin_stats() -> dict:
         total_users = len(admin.table("users").select("id").execute().data)
         total_analyses = len(admin.table("analyses").select("id").execute().data)
         total_leads = len(admin.table("leads").select("id").execute().data)
-        new_leads = len(admin.table("leads").select("id").eq("status", "new").execute().data)
+        new_leads = len(admin.table("leads").select("id")
+                        .in_("status", ["new", "expert_review_requested"]).execute().data)
 
         return {
             "total_users": total_users,
@@ -421,39 +445,34 @@ def get_admin_stats() -> dict:
 # PASSWORD RESET
 # ================================================================
 
+def _token_hash(token: str) -> str:
+    """Only a hash is stored, so reading the table doesn't give usable links."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
 def save_password_reset(email: str, token: str) -> dict:
-    """Save a password reset token to database."""
+    """Store a new reset token, cancelling any earlier ones for this email."""
     try:
-        admin = get_admin_client()
-        # Create password_resets table entry
-        # Using a simple approach: store in a "password_resets" table
-        record = {
+        expire_password_resets(email)
+        get_admin_client().table("password_resets").insert({
             "email": email,
-            "token": token,
+            "token": _token_hash(token),
             "used": False,
-        }
-        # Try inserting into password_resets table
-        # If table doesn't exist, we'll handle it gracefully
-        try:
-            admin.table("password_resets").insert(record).execute()
-        except Exception as e:
-            print(f"[db] password_resets table may not exist: {e}")
-            print(f"[db] Reset link for {email}: token={token}")
-        return {"success": True, "token": token}
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }).execute()
+        return {"success": True}
     except Exception as e:
-        print(f"[db] Error saving password reset: {e}")
+        print(f"[db] Error saving password reset (does the password_resets table exist? see schema.sql): {e}")
         return {"success": False, "error": str(e)}
 
 
 def get_password_reset(token: str) -> dict | None:
     """Get a password reset record by token. Returns None if invalid/expired."""
     try:
-        admin = get_admin_client()
-        result = admin.table("password_resets") \
+        result = get_admin_client().table("password_resets") \
                       .select("*") \
-                      .eq("token", token) \
+                      .eq("token", _token_hash(token)) \
                       .eq("used", False) \
-                      .order("created_at", desc=True) \
                       .limit(1) \
                       .execute()
 
@@ -461,12 +480,10 @@ def get_password_reset(token: str) -> dict | None:
             return None
 
         reset = result.data[0]
-
-        # Check if token is less than 1 hour old
-        from datetime import datetime, timedelta
         created = datetime.fromisoformat(reset["created_at"].replace("Z", "+00:00"))
-        now = datetime.now(created.tzinfo)
-        if now - created > timedelta(hours=1):
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=timezone.utc)
+        if datetime.now(timezone.utc) - created > RESET_TOKEN_LIFETIME:
             return None  # Token expired
 
         return reset
@@ -476,16 +493,15 @@ def get_password_reset(token: str) -> dict | None:
         return None
 
 
-def delete_password_reset(token: str):
-    """Mark a password reset token as used."""
+def expire_password_resets(email: str):
+    """Mark every reset token for this email as used."""
     try:
-        admin = get_admin_client()
-        admin.table("password_resets") \
+        get_admin_client().table("password_resets") \
              .update({"used": True}) \
-             .eq("token", token) \
+             .eq("email", email) \
              .execute()
     except Exception as e:
-        print(f"[db] Error deleting password reset: {e}")
+        print(f"[db] Error expiring password resets: {e}")
 
 
 # ================================================================
@@ -501,12 +517,7 @@ def save_contact_message(name: str, email: str, message: str) -> dict:
             "email": email,
             "message": message,
         }
-        # Try inserting into contact_messages table
-        try:
-            admin.table("contact_messages").insert(record).execute()
-        except Exception as e:
-            print(f"[db] contact_messages table may not exist: {e}")
-            print(f"[db] Contact message: {name} <{email}>: {message[:100]}")
+        admin.table("contact_messages").insert(record).execute()
         return {"success": True}
     except Exception as e:
         print(f"[db] Error saving contact message: {e}")
