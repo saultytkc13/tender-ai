@@ -3,7 +3,35 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>{% block title %}Tender AI{% endblock %}</title>
+  <title>{% block title %}TenderAI{% endblock %}</title>
+  <meta name="description" content="{% block meta_description %}AI-powered tender analysis for Indian SMEs. Upload your tender and get a clear bid/no-bid recommendation.{% endblock %}">
+  {% if is_staging %}<meta name="robots" content="noindex, nofollow">{% endif %}
+
+  <!-- Favicon (proper SVG) -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231e6fe8'/%3E%3Ctext x='16' y='24' font-family='sans-serif' font-size='22' font-weight='bold' fill='white' text-anchor='middle'%3ET%3C/text%3E%3C/svg%3E">
+
+  <!-- Google Analytics 4 -->
+  {% if ga_id and not no_analytics %}
+  <script async src="https://www.googletagmanager.com/gtag/js?id={{ ga_id }}"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+    gtag('config', '{{ ga_id }}');
+  </script>
+  {% endif %}
+
+  <!-- Microsoft Clarity -->
+  {% if clarity_id and not no_analytics %}
+  <script type="text/javascript">
+    (function(c,l,a,r,i,t,y){
+        c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};
+        t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;
+        y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);
+    })(window, document, "clarity", "script", "{{ clarity_id }}");
+  </script>
+  {% endif %}
+
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = {
@@ -32,10 +60,13 @@
       --border: #dde4f0;
       --text: #0a1628;
       --muted: #5a6a8a;
+      --green: #16a34a;
+      --yellow: #ca8a04;
+      --red: #dc2626;
+      --orange: #ea580c;
     }
 
     *, *::before, *::after { box-sizing: border-box; }
-
     html { scroll-behavior: smooth; }
 
     body {
@@ -50,7 +81,6 @@
 
     main { flex: 1; }
 
-    /* ── Navbar ── */
     .base-nav {
       background: rgba(255,255,255,0.92);
       backdrop-filter: blur(12px);
@@ -61,7 +91,6 @@
       z-index: 50;
       transition: box-shadow 0.2s;
     }
-
     .base-nav.scrolled {
       box-shadow: 0 4px 24px rgba(10,22,40,0.08);
     }
@@ -76,7 +105,6 @@
       justify-content: space-between;
     }
 
-    /* Logo */
     .nav-logo {
       font-family: 'Sora', sans-serif;
       font-size: 1.35rem;
@@ -92,7 +120,6 @@
     .nav-logo:hover { opacity: 0.85; }
     .nav-logo .logo-tender { color: var(--blue); }
     .nav-logo .logo-ai {
-      color: var(--navy);
       background: linear-gradient(135deg, var(--navy) 0%, #2d4a7a 100%);
       -webkit-background-clip: text;
       -webkit-text-fill-color: transparent;
@@ -107,7 +134,6 @@
       flex-shrink: 0;
     }
 
-    /* Nav links */
     .nav-links {
       display: flex;
       align-items: center;
@@ -123,11 +149,14 @@
       padding: 8px 12px;
       border-radius: 8px;
       transition: color 0.2s, background 0.2s;
-      letter-spacing: 0.01em;
     }
     .nav-link:hover {
       color: var(--blue);
       background: rgba(30,111,232,0.06);
+    }
+    .nav-link.active {
+      color: var(--blue);
+      background: rgba(30,111,232,0.08);
     }
 
     .nav-btn-outline {
@@ -156,7 +185,6 @@
       border-radius: 9px;
       background: var(--blue);
       transition: background 0.2s, transform 0.15s, box-shadow 0.2s;
-      letter-spacing: 0.01em;
       box-shadow: 0 2px 10px rgba(30,111,232,0.25);
       margin-left: 4px;
     }
@@ -175,8 +203,9 @@
       padding: 9px 20px;
       border-radius: 9px;
       background: var(--navy);
+      border: none;
+      cursor: pointer;
       transition: background 0.2s, transform 0.15s;
-      letter-spacing: 0.01em;
       margin-left: 4px;
     }
     .nav-btn-logout:hover {
@@ -184,20 +213,12 @@
       transform: translateY(-1px);
     }
 
-    /* Active nav indicator — optional, can add active class from Flask */
-    .nav-link.active {
-      color: var(--blue);
-      background: rgba(30,111,232,0.08);
-    }
-
-    /* ── Flash messages ── */
     .flash-wrap {
       max-width: 1100px;
       margin: 0 auto;
       padding: 16px 24px 0;
       width: 100%;
     }
-
     .flash-msg {
       padding: 14px 18px;
       border-radius: 12px;
@@ -220,19 +241,16 @@
       color: #15803d;
       border-color: #bbf7d0;
     }
-
     @keyframes flashIn {
       from { opacity: 0; transform: translateY(-8px); }
       to   { opacity: 1; transform: translateY(0); }
     }
 
-    /* ── Footer ── */
     .base-footer {
       background: var(--white);
       border-top: 1px solid var(--border);
       margin-top: 64px;
     }
-
     .footer-inner {
       max-width: 1100px;
       margin: 0 auto;
@@ -242,7 +260,6 @@
       align-items: start;
       gap: 32px;
     }
-
     .footer-brand .footer-logo {
       font-family: 'Sora', sans-serif;
       font-size: 1.15rem;
@@ -254,21 +271,18 @@
       margin-bottom: 8px;
     }
     .footer-brand .footer-logo span { color: var(--blue); }
-
     .footer-brand p {
       font-size: 0.82rem;
       color: var(--muted);
       line-height: 1.6;
       max-width: 300px;
     }
-
     .footer-links {
       display: flex;
       gap: 20px;
       flex-wrap: wrap;
       justify-content: flex-end;
     }
-
     .footer-link {
       font-size: 0.82rem;
       color: var(--muted);
@@ -277,7 +291,6 @@
       font-weight: 500;
     }
     .footer-link:hover { color: var(--blue); }
-
     .footer-bottom {
       border-top: 1px solid var(--border);
       padding: 16px 24px;
@@ -288,7 +301,6 @@
       color: #9ca3af;
     }
 
-    /* ── Mobile nav toggle ── */
     .nav-hamburger {
       display: none;
       flex-direction: column;
@@ -305,7 +317,6 @@
       border-radius: 2px;
       transition: transform 0.2s, opacity 0.2s;
     }
-
     .nav-mobile {
       display: none;
       flex-direction: column;
@@ -328,56 +339,160 @@
       .footer-inner { grid-template-columns: 1fr; }
       .footer-links { justify-content: flex-start; }
     }
+
+    /* ── SHARED COMPONENT CLASSES ── */
+
+    /* Score badges (eligibility, fit, risk, doc readiness) */
+    .score-badge { padding:4px 10px; border-radius:6px; font-size:0.78rem; font-weight:600; }
+    .score-high  { background:#dcfce7; color:#166534; }
+    .score-mid   { background:#fef9c3; color:#854d0e; }
+    .score-low   { background:#fecaca; color:#991b1b; }
+
+    /* Big score numbers (report page) */
+    .score-big { font-family:'Sora',sans-serif; font-size:2rem; font-weight:800; text-align:center; }
+    .score-big-high { color:#166534; }
+    .score-big-mid  { color:#854d0e; }
+    .score-big-low  { color:#991b1b; }
+
+    /* Recommendation badges */
+    .rec-badge   { padding:6px 14px; border-radius:8px; font-size:0.82rem; font-weight:700; }
+    .rec-bid     { background:#dcfce7; color:#166534; border:1px solid #bbf7d0; }
+    .rec-caution { background:#fef9c3; color:#854d0e; border:1px solid #fde68a; }
+    .rec-partner { background:#dbeafe; color:#1e40af; border:1px solid #93c5fd; }
+    .rec-donot   { background:#fecaca; color:#991b1b; border:1px solid #fca5a5; }
+    .rec-other   { background:#f3f4f6; color:#4b5563; border:1px solid #d1d5db; }
+
+    /* Decision card backgrounds (big banner) */
+    .decision-bid     { background:#f0fdf4; border:2px solid #bbf7d0; }
+    .decision-caution { background:#fefce8; border:2px solid #fde68a; }
+    .decision-partner { background:#eff6ff; border:2px solid #93c5fd; }
+    .decision-donot   { background:#fef2f2; border:2px solid #fca5a5; }
+    .decision-other   { background:#f9fafb; border:2px solid #d1d5db; }
+
+    .decision-text-bid     { color:#166534; }
+    .decision-text-caution { color:#854d0e; }
+    .decision-text-partner { color:#1e40af; }
+    .decision-text-donot   { color:#991b1b; }
+    .decision-text-other   { color:#4b5563; }
+
+    /* Risk badges */
+    .risk-badge { padding:3px 8px; border-radius:5px; font-size:0.72rem; font-weight:600; }
+    .risk-high  { background:#fecaca; color:#991b1b; }
+    .risk-mid   { background:#fef9c3; color:#854d0e; }
+    .risk-low   { background:#dcfce7; color:#166534; }
+
+    /* Risk card backgrounds */
+    .risk-card-high  { background:#fef2f2; }
+    .risk-card-mid   { background:#fefce8; }
+    .risk-card-low   { background:#f0fdf4; }
+
+    /* Priority badges */
+    .priority-badge { padding:3px 8px; border-radius:5px; font-size:0.72rem; font-weight:600; white-space:nowrap; }
+    .priority-high   { background:#fecaca; color:#991b1b; }
+    .priority-medium { background:#fef9c3; color:#854d0e; }
+    .priority-low    { background:#dcfce7; color:#166534; }
+
+    /* Status badges (admin) */
+    .status-badge { padding:3px 8px; border-radius:5px; font-size:0.75rem; font-weight:600; }
+    .status-new       { background:#dbeafe; color:#1e40af; }
+    .status-contacted { background:#fef9c3; color:#854d0e; }
+    .status-booked    { background:#dcfce7; color:#166534; }
+    .status-review    { background:#eff6ff; color:#1e40af; }
+    .status-paid      { background:#dcfce7; color:#166534; }
+    .status-closed    { background:#f3f4f6; color:#4b5563; }
+    .status-lost      { background:#fecaca; color:#991b1b; }
+
+    /* Eligibility status badge */
+    .elig-status-pass      { background:#dcfce7; color:#166534; border:1px solid #bbf7d0; }
+    .elig-status-partial   { background:#fef9c3; color:#854d0e; border:1px solid #fde68a; }
+    .elig-status-fail      { background:#fecaca; color:#991b1b; border:1px solid #fca5a5; }
+    .elig-status-verify    { background:#dbeafe; color:#1e40af; border:1px solid #93c5fd; }
+
+    /* Document readiness status */
+    .doc-ready   { background:#dcfce7; color:#166534; }
+    .doc-missing { background:#fecaca; color:#991b1b; }
+    .doc-verify  { background:#dbeafe; color:#1e40af; }
+
+    /* ── PRINT STYLES ── */
+    @media print {
+      .base-nav, .base-footer, .nav-hamburger, .nav-mobile,
+      .flash-wrap, .no-print, .print-hide {
+        display: none !important;
+      }
+      body { background: white !important; color: black !important; font-size: 11pt; }
+      main { padding: 0 !important; margin: 0 !important; }
+      table { width: 100% !important; border-collapse: collapse !important; }
+      table th, table td { border: 1px solid #ccc !important; padding: 6px 8px !important; font-size: 10pt !important; }
+      .report-section { break-inside: avoid; }
+      a { color: black !important; text-decoration: none !important; }
+      button { display: none !important; }
+    }
   </style>
 </head>
 
 <body>
 
-  <!-- Navbar -->
-  <nav class="base-nav" id="baseNav">
-    <div class="nav-inner">
+  <!-- Skip to content (accessibility) -->
+  <a href="#main-content" style="position:absolute;left:-9999px;top:auto;width:1px;height:1px;overflow:hidden;z-index:9999;"
+     onfocus="this.style.position='static';this.style.width='auto';this.style.height='auto';this.style.padding='8px 16px';this.style.background='var(--blue)';this.style.color='white';this.style.fontSize='0.88rem';this.style.fontWeight='600';this.style.textDecoration='none';"
+     onblur="this.style.position='absolute';this.style.left='-9999px';this.style.width='1px';this.style.height='1px';">
+    Skip to content
+  </a>
 
+  <!-- Navbar -->
+  <nav class="base-nav no-print" id="baseNav">
+    <div class="nav-inner">
       <a href="/" class="nav-logo">
         <span class="logo-tender">Tender</span><span class="logo-ai">AI</span>
         <span class="nav-logo-dot"></span>
       </a>
 
-      <!-- Desktop links -->
       <div class="nav-links">
         {% if session.get('user_id') %}
           <a href="/dashboard" class="nav-link">Dashboard</a>
           <a href="/analyze"   class="nav-link">Analyze</a>
           <a href="/history"   class="nav-link">History</a>
           <a href="/profile"   class="nav-link">Profile</a>
-          <a href="/logout"    class="nav-btn-logout">Logout</a>
+          {% if session.get('user_role') == 'admin' %}
+          <a href="/admin" class="nav-link" style="color:var(--orange);">Admin</a>
+          {% endif %}
+          <form method="POST" action="/logout" style="display:inline;margin:0;padding:0;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="nav-btn-logout">Logout</button>
+          </form>
         {% else %}
-          <a href="/about"   class="nav-link">About</a>
-          <a href="/pricing" class="nav-link">Pricing</a>
-          <a href="/contact" class="nav-link">Contact</a>
+          <a href="/about"         class="nav-link">About</a>
+          <a href="/pricing"       class="nav-link">Pricing</a>
+          <a href="/sample-report" class="nav-link">Sample Report</a>
+          <a href="/contact"       class="nav-link">Contact</a>
           <a href="/login"   class="nav-btn-outline">Login</a>
           <a href="/register" class="nav-btn-primary">Get Started</a>
         {% endif %}
       </div>
 
-      <!-- Mobile hamburger -->
       <button class="nav-hamburger" id="navToggle" aria-label="Toggle menu">
         <span></span><span></span><span></span>
       </button>
-
     </div>
 
-    <!-- Mobile menu -->
     <div class="nav-mobile" id="navMobile">
       {% if session.get('user_id') %}
         <a href="/dashboard" class="nav-link">Dashboard</a>
         <a href="/analyze"   class="nav-link">Analyze</a>
         <a href="/history"   class="nav-link">History</a>
         <a href="/profile"   class="nav-link">Profile</a>
-        <a href="/logout"    class="nav-btn-logout">Logout</a>
+        {% if session.get('user_role') == 'admin' %}
+        <a href="/admin" class="nav-link">Admin</a>
+        {% endif %}
+        <form method="POST" action="/logout" style="margin:0;padding:0;">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="nav-btn-logout" style="width:100%;">Logout</button>
+        </form>
       {% else %}
-        <a href="/about"    class="nav-link">About</a>
-        <a href="/pricing"  class="nav-link">Pricing</a>
-        <a href="/contact"  class="nav-link">Contact</a>
+        <a href="/about"         class="nav-link">About</a>
+        <a href="/pricing"       class="nav-link">Pricing</a>
+        <a href="/sample-report" class="nav-link">Sample Report</a>
+        <a href="/contact"       class="nav-link">Contact</a>
         <a href="/login"    class="nav-btn-outline">Login</a>
         <a href="/register" class="nav-btn-primary">Get Started</a>
       {% endif %}
@@ -387,7 +502,7 @@
   <!-- Flash messages -->
   {% with messages = get_flashed_messages(with_categories=true) %}
     {% if messages %}
-      <div class="flash-wrap">
+      <div class="flash-wrap no-print">
         {% for category, message in messages %}
           <div class="flash-msg {% if category == 'error' %}error{% else %}success{% endif %}">
             {% if category == 'error' %}⚠️{% else %}✅{% endif %}
@@ -398,48 +513,61 @@
     {% endif %}
   {% endwith %}
 
-  <!-- Page content -->
-  <main class="flex-1">
-    {% block content %}{% endblock %}
-  </main>
+    <main class="flex-1" id="main-content">
+      {% block content %}{% endblock %}
+    </main>
 
   <!-- Footer -->
-  <footer class="base-footer">
+  <footer class="base-footer no-print">
     <div class="footer-inner">
       <div class="footer-brand">
         <a href="/" class="footer-logo"><span>Tender</span>AI</a>
         <p>AI-powered tender analysis for Indian SMEs and contractors. Bid smarter, win more.</p>
       </div>
       <div class="footer-links">
-        <a href="/about"   class="footer-link">About</a>
-        <a href="/pricing" class="footer-link">Pricing</a>
-        <a href="/contact" class="footer-link">Contact</a>
-        <a href="/login"   class="footer-link">Login</a>
-        <a href="/register" class="footer-link">Register</a>
+        {% if session.get('user_id') %}
+          <a href="/dashboard" class="footer-link">Dashboard</a>
+          <a href="/analyze"   class="footer-link">Analyze</a>
+          <a href="/history"   class="footer-link">History</a>
+          <a href="/profile"   class="footer-link">Profile</a>
+        {% else %}
+          <a href="/about"         class="footer-link">About</a>
+          <a href="/pricing"       class="footer-link">Pricing</a>
+          <a href="/sample-report" class="footer-link">Sample Report</a>
+          <a href="/contact"       class="footer-link">Contact</a>
+        {% endif %}
+        <a href="/terms"   class="footer-link">Terms</a>
+        <a href="/privacy" class="footer-link">Privacy</a>
+        <a href="/refund"  class="footer-link">Refund Policy</a>
       </div>
     </div>
     <div class="footer-bottom">
-      <p>© 2025 TenderAI. All rights reserved. · Built for India 🇮🇳</p>
+      <p>© 2026 TenderAI. All rights reserved. · Built for India 🇮🇳</p>
     </div>
   </footer>
 
   <script>
-    // Navbar scroll shadow
     const nav = document.getElementById('baseNav');
     window.addEventListener('scroll', () => {
       nav.classList.toggle('scrolled', window.scrollY > 10);
     });
 
-    // Mobile menu toggle
     const toggle = document.getElementById('navToggle');
     const mobile = document.getElementById('navMobile');
     toggle?.addEventListener('click', () => {
       mobile.classList.toggle('open');
     });
 
-    // Close mobile menu on link click
     mobile?.querySelectorAll('a').forEach(link => {
       link.addEventListener('click', () => mobile.classList.remove('open'));
+    });
+
+    // Active nav highlighting
+    const currentPath = window.location.pathname;
+    document.querySelectorAll('.nav-link, .nav-mobile .nav-link').forEach(link => {
+      if (link.getAttribute('href') === currentPath) {
+        link.classList.add('active');
+      }
     });
   </script>
 

@@ -1,7 +1,13 @@
-flask
-pdfplumber
-groq
-gunicorn
-supabase
-python-dotenv
-bcrypt
+# Ranges rather than exact pins so pip can pick builds for the host's Python (3.10+).
+flask>=3.1,<4
+flask-wtf>=1.2,<2
+flask-limiter>=3.8,<5
+werkzeug>=3.1,<4
+pdfplumber>=0.11,<0.12
+groq>=1.0,<2
+google-genai>=1.47,<4
+supabase>=2.15,<3
+bcrypt>=4.1,<6
+requests>=2.32,<3
+python-dotenv>=1.0,<2
+gunicorn>=23

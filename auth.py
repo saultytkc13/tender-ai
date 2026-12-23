@@ -1,214 +1,132 @@
+"""
+TenderAI — Auth Module (auth.py)
+===================================
+Handles user registration, login, and password management.
+"""
+
 import os
+import secrets
 import bcrypt
 from supabase import create_client, Client
 
+# bcrypt ignores (and since version 5 rejects) anything past 72 bytes.
+MAX_PASSWORD_BYTES = 72
+
 
 def get_admin_client() -> Client:
+    """Get Supabase client with service role key (bypasses RLS)."""
     url = os.environ.get("SUPABASE_URL")
-    key = os.environ.get("SUPABASE_SERVICE_KEY")
+    key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY") or os.environ.get("SUPABASE_SERVICE_KEY")
 
-    # Fail fast with a clear message instead of a cryptic supabase error
     if not url:
-        raise EnvironmentError(
-            "SUPABASE_URL environment variable is not set. "
-            "Add it to your Render environment variables."
-        )
+        raise EnvironmentError("SUPABASE_URL is not set.")
     if not key:
-        raise EnvironmentError(
-            "SUPABASE_SERVICE_KEY environment variable is not set. "
-            "Add it to your Render environment variables."
-        )
+        raise EnvironmentError("SUPABASE_SERVICE_ROLE_KEY (or SUPABASE_SERVICE_KEY) is not set.")
 
     return create_client(url, key)
 
 
-# ── Auth operations ───────────────────────────────────────────
-def register_user(email, password):
-    """Register user directly in database with hashed password"""
+def _find_user(admin: Client, email: str, columns: str = "id, email") -> dict | None:
+    """The account for an email, whether or not the capitals match what was typed."""
+    result = admin.table("users") \
+                  .select(columns) \
+                  .in_("email", list({email, email.lower()})) \
+                  .execute()
+    rows = result.data or []
+    return next((r for r in rows if r["email"] == email), rows[0] if rows else None)
+
+
+# ── Register ──────────────────────────────────────────────────
+
+def register_user(email: str, password: str) -> dict:
+    """Register a new user. Returns {success, user?} or {success, error?}."""
     try:
         admin = get_admin_client()
 
-        # Check if email already exists
-        existing = admin.table("users") \
-                        .select("id") \
-                        .eq("email", email) \
-                        .execute()
-
-        if existing.data:
+        if _find_user(admin, email):
             return {"success": False, "error": "Email already registered"}
+        email = email.lower()
 
-        # Hash password
         password_hash = bcrypt.hashpw(
             password.encode("utf-8"),
             bcrypt.gensalt()
         ).decode("utf-8")
 
-        # Insert user
         result = admin.table("users").insert({
             "email": email,
-            "password_hash": password_hash
+            "password_hash": password_hash,
+            "role": "user"
         }).execute()
 
         user = result.data[0]
         return {"success": True, "user": user}
 
     except Exception as e:
-        print(f"Register error: {e}")
-        return {"success": False, "error": str(e)}
+        print(f"[auth] Register error: {e}")
+        return {"success": False, "error": "Registration failed. Please try again."}
 
 
-def login_user(email, password):
-    """Login by checking hashed password directly from database"""
+# ── Login ─────────────────────────────────────────────────────
+
+def login_user(email: str, password: str) -> dict:
+    """Login by checking hashed password."""
     try:
         admin = get_admin_client()
 
-        # Find user by email
-        result = admin.table("users") \
-                      .select("*") \
-                      .eq("email", email) \
-                      .execute()
+        user = _find_user(admin, email, "id, email, password_hash, role")
 
-        if not result.data:
+        if not user:
             return {"success": False, "error": "Invalid email or password"}
 
-        user = result.data[0]
-
-        # Check password
-        if bcrypt.checkpw(password.encode("utf-8"), user["password_hash"].encode("utf-8")):
-            return {"success": True, "user": user}
+        # Cut to 72 bytes: how older bcrypt versions hashed longer passwords.
+        if bcrypt.checkpw(password.encode("utf-8")[:MAX_PASSWORD_BYTES],
+                          user["password_hash"].encode("utf-8")):
+            safe_user = {
+                "id": user["id"],
+                "email": user["email"],
+                "role": user.get("role", "user")
+            }
+            return {"success": True, "user": safe_user}
         else:
             return {"success": False, "error": "Invalid email or password"}
 
     except Exception as e:
-        # Log the real error for debugging (visible in Render logs)
-        # but show a generic message to the user so internal details
-        # are never exposed in the browser
-        print(f"Login error: {e}")
+        print(f"[auth] Login error: {e}")
         return {"success": False, "error": "Login failed. Please try again."}
 
 
-# ── Company profile operations ────────────────────────────────
-def get_company_profile(user_id):
+# ── Password Reset ────────────────────────────────────────────
+
+def create_reset_token(email: str) -> tuple | None:
+    """(stored email, new token) for an existing account, or None."""
     try:
-        admin = get_admin_client()
-        result = admin.table("company_profiles") \
-                      .select("*") \
-                      .eq("user_id", user_id) \
-                      .execute()
-        return result.data[0] if result.data else None
+        user = _find_user(get_admin_client(), email)
+        if not user:
+            return None  # User not found — don't reveal this
+        return user["email"], secrets.token_urlsafe(32)
+
     except Exception as e:
-        print(f"Error fetching profile: {e}")
+        print(f"[auth] Create reset token error: {e}")
         return None
 
 
-def save_company_profile(user_id, data):
+def update_password(email: str, new_password: str) -> dict:
+    """Update a user's password."""
     try:
         admin = get_admin_client()
 
-        existing = admin.table("company_profiles") \
-                        .select("id") \
-                        .eq("user_id", user_id) \
-                        .execute()
+        password_hash = bcrypt.hashpw(
+            new_password.encode("utf-8"),
+            bcrypt.gensalt()
+        ).decode("utf-8")
 
-        profile_data = {
-            "user_id": user_id,
-            "company_name": data.get("company_name", ""),
-            "registration_number": data.get("registration_number", ""),
-            "pan_number": data.get("pan_number", ""),
-            "turnover": float(data.get("turnover", 0) or 0),
-            "experience": int(data.get("experience", 0) or 0),
-            "domain": data.get("domain", ""),
-            "sub_domains": data.get("sub_domains", []),
-            "employee_count": int(data.get("employee_count", 0) or 0),
-            "certifications": data.get("certifications", ""),
-            "address": data.get("address", ""),
-            "phone": data.get("phone", ""),
-            "company_email": data.get("company_email", ""),
-        }
-
-        if existing.data:
-            admin.table("company_profiles") \
-                 .update(profile_data) \
-                 .eq("user_id", user_id) \
-                 .execute()
-        else:
-            admin.table("company_profiles") \
-                 .insert(profile_data) \
-                 .execute()
+        admin.table("users") \
+             .update({"password_hash": password_hash}) \
+             .eq("email", email) \
+             .execute()
 
         return {"success": True}
+
     except Exception as e:
-        print(f"Error saving profile: {e}")
-        return {"success": False, "error": str(e)}
-
-
-# ── Tender history operations ─────────────────────────────────
-def save_tender_analysis(user_id, data):
-    try:
-        admin = get_admin_client()
-        record = {
-            "user_id": user_id,
-            "project_name": data.get("project_name", "Unknown Project"),
-            "project_value": float(data.get("project_value", 0) or 0),
-            "location": data.get("location", ""),
-            "deadline": data.get("deadline", ""),
-            "required_turnover": float(data.get("required_turnover", 0) or 0),
-            "required_experience": int(data.get("required_experience", 0) or 0),
-            "eligibility_score": int(data.get("eligibility_score", 0) or 0),
-            "difficulty_score": int(data.get("difficulty_score", 5) or 5),
-            "summary": data.get("summary", ""),
-            "recommendations": data.get("recommendations", []),
-            "tender_type": data.get("tender_type", ""),
-            "overall_eligibility": data.get("overall_eligibility", ""),
-            "bid_recommendation": data.get("bid_recommendation", ""),
-            "eligibility_criteria": data.get("eligibility_criteria", []),
-            "documents_required": data.get("documents_required", []),
-            "red_flags": data.get("red_flags", []),
-        }
-        admin.table("tender_history").insert(record).execute()
-        return {"success": True}
-    except Exception as e:
-        print(f"Error saving analysis: {e}")
-        return {"success": False, "error": str(e)}
-
-
-def get_tender_history(user_id):
-    try:
-        admin = get_admin_client()
-        result = admin.table("tender_history") \
-                      .select("*") \
-                      .eq("user_id", user_id) \
-                      .order("created_at", desc=True) \
-                      .execute()
-        return result.data if result.data else []
-    except Exception as e:
-        print(f"Error fetching history: {e}")
-        return []
-
-
-def get_dashboard_stats(user_id):
-    try:
-        history = get_tender_history(user_id)
-        total_analyzed = len(history)
-        avg_score = 0
-        last_tender = None
-
-        if history:
-            scores = [h["eligibility_score"] for h in history if h.get("eligibility_score")]
-            avg_score = round(sum(scores) / len(scores)) if scores else 0
-            last_tender = history[0]
-
-        return {
-            "total_analyzed": total_analyzed,
-            "avg_score": avg_score,
-            "last_tender": last_tender,
-            "recent_history": history[:5]
-        }
-    except Exception as e:
-        print(f"Error getting stats: {e}")
-        return {
-            "total_analyzed": 0,
-            "avg_score": 0,
-            "last_tender": None,
-            "recent_history": []
-        }
+        print(f"[auth] Update password error: {e}")
+        return {"success": False, "error": "Could not update the password."}

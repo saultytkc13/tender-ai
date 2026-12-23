@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}Admin Leads — TenderAI{% endblock %}
+
+{% block content %}
+<div style="max-width:1000px;margin:0 auto;padding:32px 24px;">
+
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:24px;flex-wrap:wrap;gap:12px;">
+    <div>
+      <h1 style="font-family:'Sora',sans-serif;font-size:1.5rem;font-weight:700;margin:0;">Lead Management</h1>
+      <p style="color:var(--muted);font-size:0.9rem;margin-top:4px;">Track and manage expert review leads.</p>
+    </div>
+    <div style="display:flex;gap:8px;">
+      <a href="/admin" style="padding:8px 16px;border-radius:8px;font-size:0.82rem;font-weight:500;
+         background:white;color:var(--muted);border:1px solid var(--border);text-decoration:none;">← Back to Admin</a>
+    </div>
+  </div>
+
+  <!-- Filters -->
+  <div style="display:flex;gap:8px;margin-bottom:20px;flex-wrap:wrap;">
+    {% set all_active = 'hist-filter active' if not current_filter else 'hist-filter inactive' %}
+    <a href="/admin/leads" class="{{ all_active }}" style="text-decoration:none;">All</a>
+    {% for status in ['new', 'expert_review_requested', 'call_booked', 'contacted', 'paid_review', 'bid_support', 'closed', 'not_interested'] %}
+    {% set s_active = 'hist-filter active' if current_filter == status else 'hist-filter inactive' %}
+    <a href="/admin/leads?status={{ status }}" class="{{ s_active }}" style="text-decoration:none;">
+      {{ status.replace('_', ' ').title() }}
+    </a>
+    {% endfor %}
+  </div>
+
+  {% if not leads %}
+  <div style="text-align:center;padding:48px 24px;background:var(--white);border-radius:14px;border:1px solid var(--border);color:var(--muted);">
+    No leads found.
+  </div>
+  {% else %}
+
+  <div style="overflow-x:auto;">
+    <table style="width:100%;border-collapse:collapse;background:var(--white);border-radius:14px;overflow:hidden;border:1px solid var(--border);">
+      <thead>
+        <tr style="background:var(--surface);text-align:left;font-size:0.8rem;font-weight:600;color:var(--muted);">
+          <th style="padding:12px 12px;">Company</th>
+          <th style="padding:12px 12px;">Contact</th>
+          <th style="padding:12px 12px;">Tender</th>
+          <th style="padding:12px 12px;">Fit</th>
+          <th style="padding:12px 12px;">Rec.</th>
+          <th style="padding:12px 12px;">Status</th>
+          <th style="padding:12px 12px;">Notes</th>
+          <th style="padding:12px 12px;">Date</th>
+          <th style="padding:12px 12px;">Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for lead in leads %}
+        {% set created = lead.created_at|string %}
+        <tr style="border-top:1px solid var(--border);font-size:0.82rem;vertical-align:top;">
+          <td style="padding:10px 12px;font-weight:500;">{{ lead.company_name or '—' }}</td>
+          <td style="padding:10px 12px;">
+            {% if lead.contact_name %}{{ lead.contact_name }}<br>{% endif %}
+            {% if lead.email %}<span style="color:var(--blue);">{{ lead.email }}</span><br>{% endif %}
+            {% if lead.phone %}{{ lead.phone }}{% endif %}
+          </td>
+          <td style="padding:10px 12px;">
+            {{ (lead.tender_title or '—')[:35] }}
+            {% if lead.tender_deadline %}<br><span style="color:var(--muted);font-size:0.75rem;">📅 {{ lead.tender_deadline }}</span>{% endif %}
+          </td>
+          <td style="padding:10px 12px;font-weight:600;">{{ lead.fit_score or '—' }}</td>
+          <td style="padding:10px 12px;font-size:0.78rem;">{{ lead.recommendation or '—' }}</td>
+          <td style="padding:10px 12px;">
+            {% set ls_class = 'status-new' if lead.status == 'new' else ('status-review' if 'review' in lead.status else ('status-booked' if lead.status == 'call_booked' else ('status-paid' if 'paid' in lead.status else ('status-lost' if lead.status == 'not_interested' else 'status-closed')))) %}
+            <span class="status-badge {{ ls_class }}">{{ lead.status.replace('_', ' ').title() }}</span>
+          </td>
+          <td style="padding:10px 12px;max-width:150px;overflow:hidden;text-overflow:ellipsis;font-size:0.78rem;color:var(--muted);">
+            {{ lead.notes or '—' }}
+          </td>
+          <td style="padding:10px 12px;font-size:0.78rem;color:var(--muted);">{{ created[:10] }}</td>
+          <td style="padding:10px 12px;">
+            <form method="POST" action="/admin/leads/{{ lead.id }}/update" style="display:flex;flex-direction:column;gap:4px;">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <select name="status" style="font-size:0.75rem;padding:4px 6px;border:1px solid var(--border);border-radius:4px;">
+                {% for s in ['new', 'contacted', 'call_booked', 'expert_review_requested', 'paid_review', 'bid_support', 'closed', 'not_interested'] %}
+                <option value="{{ s }}" {% if lead.status == s %}selected{% endif %}>{{ s.replace('_', ' ').title() }}</option>
+                {% endfor %}
+              </select>
+              <input name="notes" value="{{ lead.notes or '' }}" placeholder="Notes"
+                style="font-size:0.75rem;padding:4px 6px;border:1px solid var(--border);border-radius:4px;">
+              <button type="submit" style="font-size:0.72rem;padding:4px 8px;background:var(--blue);color:white;border:none;border-radius:4px;cursor:pointer;">
+                Update
+              </button>
+            </form>
+            {% if lead.analysis_id %}
+            <a href="/report/{{ lead.analysis_id }}" target="_blank" style="font-size:0.72rem;color:var(--blue);margin-top:4px;display:inline-block;">View Report</a>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,511 @@
+{% extends "base.html" %}
+{% block title %}{{ report.executive_summary.tender_title or 'Tender Report' }} — TenderAI{% endblock %}
+
+{% block content %}
+<div style="max-width:860px;margin:0 auto;padding:32px 24px;">
+
+  {% set exec = report.executive_summary or {} %}
+  {% set scores = report.scores or {} %}
+  {% set bid = report.bid_decision or {} %}
+  {% set mand = report.mandatory_eligibility or {} %}
+  {% set tech = report.technical_fit or {} %}
+  {% set fin = report.financial_requirements or {} %}
+
+  {# Compute CSS class names #}
+  {% set dec = bid.decision or '' %}
+  {% set dec_class = 'decision-donot' if 'Do Not' in dec else ('decision-caution' if 'Caution' in dec else ('decision-partner' if 'Partner' in dec else ('decision-bid' if 'Bid' in dec else 'decision-other'))) %}
+  {% set dec_text_class = 'decision-text-donot' if 'Do Not' in dec else ('decision-text-caution' if 'Caution' in dec else ('decision-text-partner' if 'Partner' in dec else ('decision-text-bid' if 'Bid' in dec else 'decision-text-other'))) %}
+  {% set elig_v = scores.eligibility_score or 0 %}
+  {% set fit_v = scores.company_fit_score or 0 %}
+  {% set risk_v = scores.risk_score or 0 %}
+  {% set doc_v = scores.document_readiness_score or 0 %}
+  {% set r_elig_class = 'score-big-high' if elig_v >= 70 else ('score-big-mid' if elig_v >= 40 else 'score-big-low') %}
+  {% set r_fit_class = 'score-big-high' if fit_v >= 70 else ('score-big-mid' if fit_v >= 40 else 'score-big-low') %}
+  {% set r_risk_class = 'score-big-high' if risk_v <= 30 else ('score-big-mid' if risk_v <= 60 else 'score-big-low') %}
+  {% set r_doc_class = 'score-big-high' if doc_v >= 70 else ('score-big-mid' if doc_v >= 40 else 'score-big-low') %}
+  {% set mand_status_class = 'elig-status-pass' if mand.status == 'Pass' else ('elig-status-partial' if mand.status == 'Partial' else ('elig-status-fail' if mand.status == 'Fail' else 'elig-status-verify')) %}
+  {% set fin_status_class = 'doc-ready' if fin.company_turnover_status == 'PASS' else ('score-mid' if fin.company_turnover_status == 'CLOSE' else 'doc-missing') %}
+
+  <!-- ── Header ─────────────────────────────── -->
+  <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:24px;flex-wrap:wrap;gap:12px;">
+    <div>
+      <h1 style="font-family:'Sora',sans-serif;font-size:1.5rem;font-weight:700;margin:0;">
+        {{ exec.tender_title or 'Tender Analysis Report' }}
+      </h1>
+      <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:0.85rem;color:var(--muted);margin-top:6px;">
+        {% if exec.buyer %}<span>🏢 {{ exec.buyer }}</span>{% endif %}
+        {% if exec.location %}<span>📍 {{ exec.location }}</span>{% endif %}
+        {% if exec.deadline %}<span>📅 {{ exec.deadline }}</span>{% endif %}
+        {% if exec.tender_value %}<span>💰 {{ exec.tender_value }}</span>{% endif %}
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;" class="no-print">
+      <button onclick="window.print()"
+        style="padding:8px 16px;border-radius:8px;font-size:0.82rem;font-weight:600;
+               background:white;color:var(--blue);border:1px solid rgba(30,111,232,0.3);cursor:pointer;">
+        🖨️ Print / Download
+      </button>
+      <a href="/analyze"
+        style="padding:8px 16px;border-radius:8px;font-size:0.82rem;font-weight:500;
+               background:white;color:var(--muted);border:1px solid var(--border);text-decoration:none;">
+        + New Analysis
+      </a>
+    </div>
+  </div>
+
+  {% if report.coverage and report.coverage.note %}
+    <div style="background:#fef9c3;border:1px solid #fde68a;border-radius:10px;padding:12px 14px;margin-bottom:16px;font-size:0.85rem;color:#854d0e;">
+      ⚠️ {{ report.coverage.note }}
+    </div>
+    {% endif %}
+
+    <!-- ── 1. Executive Summary ────────────────── -->
+  <div class="report-section" style="background:var(--white);border-radius:14px;padding:24px;border:1px solid var(--border);margin-bottom:20px;">
+    <h2 style="font-family:'Sora',sans-serif;font-size:1.1rem;font-weight:700;margin:0 0 16px;">🎯 Executive Summary</h2>
+
+    {% if exec.scope_summary %}
+    <p style="font-size:0.9rem;line-height:1.6;margin-bottom:16px;">{{ exec.scope_summary }}</p>
+    {% endif %}
+
+    <!-- Recommendation -->
+    <div class="{{ dec_class }}" style="text-align:center;padding:20px;border-radius:12px;margin-bottom:16px;">
+      <div style="font-size:0.82rem;color:var(--muted);margin-bottom:4px;">Recommendation</div>
+      <div class="{{ dec_text_class }}" style="font-family:'Sora',sans-serif;font-size:1.6rem;font-weight:800;">
+        {{ bid.decision or exec.overall_recommendation or 'Need More Information' }}
+      </div>
+      {% if bid.reason %}
+      <p style="font-size:0.88rem;margin-top:8px;max-width:600px;margin-left:auto;margin-right:auto;">{{ bid.reason }}</p>
+      {% endif %}
+      {% if exec.confidence_level %}
+      <div style="font-size:0.82rem;color:var(--muted);margin-top:8px;">
+        Confidence: <strong>{{ exec.confidence_level }}</strong>
+        {% if exec.confidence_reason %} — {{ exec.confidence_reason }}{% endif %}
+      </div>
+      {% endif %}
+    </div>
+
+    <!-- Critical Blockers -->
+    {% if bid.critical_blockers %}
+    <div style="background:#fef2f2;border-radius:10px;padding:14px;">
+      <div style="font-size:0.85rem;font-weight:700;color:#991b1b;margin-bottom:6px;">🚫 Critical Blockers</div>
+      {% for blocker in bid.critical_blockers %}
+      <div style="font-size:0.85rem;color:#991b1b;margin-bottom:2px;">• {{ blocker }}</div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- ── 2. Score Cards ──────────────────────── -->
+  <div class="report-section" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:14px;margin-bottom:20px;">
+    <div style="background:var(--white);border-radius:14px;padding:20px;border:1px solid var(--border);text-align:center;">
+      <div style="font-size:0.78rem;color:var(--muted);margin-bottom:4px;">Eligibility Score</div>
+      <div class="score-big {{ r_elig_class }}">{{ elig_v }}</div>
+      <div style="font-size:0.72rem;color:var(--muted);">out of 100</div>
+    </div>
+    <div style="background:var(--white);border-radius:14px;padding:20px;border:1px solid var(--border);text-align:center;">
+      <div style="font-size:0.78rem;color:var(--muted);margin-bottom:4px;">Company Fit Score</div>
+      <div class="score-big {{ r_fit_class }}">{{ fit_v }}</div>
+      <div style="font-size:0.72rem;color:var(--muted);">out of 100</div>
+    </div>
+    <div style="background:var(--white);border-radius:14px;padding:20px;border:1px solid var(--border);text-align:center;">
+      <div style="font-size:0.78rem;color:var(--muted);margin-bottom:4px;">Risk Score</div>
+      <div class="score-big {{ r_risk_class }}">{{ risk_v }}</div>
+      <div style="font-size:0.72rem;color:var(--muted);">higher = riskier</div>
+    </div>
+    <div style="background:var(--white);border-radius:14px;padding:20px;border:1px solid var(--border);text-align:center;">
+      <div style="font-size:0.78rem;color:var(--muted);margin-bottom:4px;">Doc Readiness</div>
+      <div class="score-big {{ r_doc_class }}">{{ doc_v }}</div>
+      <div style="font-size:0.72rem;color:var(--muted);">% docs ready</div>
+    </div>
+  </div>
+
+  <!-- ── 3. Mandatory Eligibility ─────────────── -->
+  {% if mand and mand.status %}
+  <div class="report-section" style="background:var(--white);border-radius:14px;padding:24px;border:1px solid var(--border);margin-bottom:20px;">
+    <h2 style="font-family:'Sora',sans-serif;font-size:1rem;font-weight:700;margin:0 0 12px;">✅ Mandatory Eligibility Status</h2>
+    <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;">
+      <span class="rec-badge {{ mand_status_class }}">{{ mand.status }}</span>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;">
+      {% if mand.passed_criteria %}
+      <div>
+        <div style="font-size:0.82rem;font-weight:600;color:#166534;margin-bottom:4px;">✅ Passed</div>
+        {% for c in mand.passed_criteria %}<div style="font-size:0.82rem;color:#166534;margin-bottom:2px;">• {{ c }}</div>{% endfor %}
+      </div>
+      {% endif %}
+      {% if mand.failed_criteria %}
+      <div>
+        <div style="font-size:0.82rem;font-weight:600;color:#991b1b;margin-bottom:4px;">❌ Failed</div>
+        {% for c in mand.failed_criteria %}<div style="font-size:0.82rem;color:#991b1b;margin-bottom:2px;">• {{ c }}</div>{% endfor %}
+      </div>
+      {% endif %}
+      {% if mand.needs_verification %}
+      <div>
+        <div style="font-size:0.82rem;font-weight:600;color:#1e40af;margin-bottom:4px;">🔍 Needs Verification</div>
+        {% for c in mand.needs_verification %}<div style="font-size:0.82rem;color:#1e40af;margin-bottom:2px;">• {{ c }}</div>{% endfor %}
+      </div>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- ── 4. Eligibility Match Table ──────────── -->
+  {% if report.eligibility_match %}
+  <div class="report-section" style="background:var(--white);border-radius:14px;padding:24px;border:1px solid var(--border);margin-bottom:20px;">
+    <h2 style="font-family:'Sora',sans-serif;font-size:1rem;font-weight:700;margin:0 0 12px;">📊 Eligibility Match</h2>
+    <div style="overflow-x:auto;">
+      <table style="width:100%;border-collapse:collapse;font-size:0.82rem;">
+        <thead>
+          <tr style="background:var(--surface);text-align:left;">
+            <th style="padding:8px 10px;font-weight:600;color:var(--muted);">Requirement</th>
+            <th style="padding:8px 10px;font-weight:600;color:var(--muted);">Mandatory?</th>
+            <th style="padding:8px 10px;font-weight:600;color:var(--muted);">Tender Requires</th>
+            <th style="padding:8px 10px;font-weight:600;color:var(--muted);">You Have</th>
+            <th style="padding:8px 10px;font-weight:600;color:var(--muted);">Status</th>
+            <th style="padding:8px 10px;font-weight:600;color:var(--muted);">Source</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in report.eligibility_match %}
+          {% set item_class = 'score-high' if item.status == 'PASS' else ('score-low' if item.status == 'FAIL' else ('score-mid' if item.status == 'PARTIAL' else 'doc-verify')) %}
+          <tr style="border-top:1px solid var(--border);">
+            <td style="padding:8px 10px;font-weight:500;">{{ item.criterion }}</td>
+            <td style="padding:8px 10px;">{% if item.mandatory %}✅ Yes{% else %}Optional{% endif %}</td>
+            <td style="padding:8px 10px;">{{ item.required }}</td>
+            <td style="padding:8px 10px;">{{ item.company_has }}</td>
+            <td style="padding:8px 10px;">
+              <span class="status-badge {{ item_class }}">{{ item.status }}</span>
+            </td>
+            <td style="padding:8px 10px;font-size:0.75rem;color:var(--muted);">
+              {% if item.citation %}
+                {% if item.citation.found %}
+                  {% if item.citation.page %}Pg {{ item.citation.page }}{% else %}Line {{ item.citation.line }}{% endif %}{% if item.citation.section %} · {{ item.citation.section }}{% endif %}
+                  <br><em style="font-size:0.7rem;">"{{ item.citation.quote[:50] }}{% if item.citation.quote and item.citation.quote|length > 50 %}...{% endif %}"</em>
+                {% else %}
+                  Needs verification
+                {% endif %}
+              {% else %}
+                —
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- ── 5. Technical Fit ────────────────────── -->
+  {% if tech and (tech.matched_capabilities or tech.weak_areas or tech.unclear_requirements) %}
+  <div class="report-section" style="background:var(--white);border-radius:14px;padding:24px;border:1px solid var(--border);margin-bottom:20px;">
+    <h2 style="font-family:'Sora',sans-serif;font-size:1rem;font-weight:700;margin:0 0 12px;">🔧 Technical Fit</h2>
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;">
+      {% if tech.matched_capabilities %}
+      <div>
+        <div style="font-size:0.82rem;font-weight:600;color:#166534;margin-bottom:6px;">✅ Matched Capabilities</div>
+        {% for c in tech.matched_capabilities %}<div style="font-size:0.85rem;margin-bottom:3px;">• {{ c }}</div>{% endfor %}
+      </div>
+      {% endif %}
+      {% if tech.weak_areas %}
+      <div>
+        <div style="font-size:0.82rem;font-weight:600;color:#991b1b;margin-bottom:6px;">⚠️ Weak Areas</div>
+        {% for c in tech.weak_areas %}<div style="font-size:0.85rem;margin-bottom:3px;">• {{ c }}</div>{% endfor %}
+      </div>
+      {% endif %}
+      {% if tech.unclear_requirements %}
+      <div>
+        <div style="font-size:0.82rem;font-weight:600;color:#1e40af;margin-bottom:6px;">🔍 Needs Clarification</div>
+        {% for c in tech.unclear_requirements %}<div style="font-size:0.85rem;margin-bottom:3px;">• {{ c }}</div>{% endfor %}
+      </div>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- ── 6. Financial Requirements ────────────── -->
+  {% if fin and (fin.turnover_requirement or fin.emd_amount or fin.performance_guarantee or fin.payment_terms or fin.working_capital_risk) %}
+  <div class="report-section" style="background:var(--white);border-radius:14px;padding:24px;border:1px solid var(--border);margin-bottom:20px;">
+    <h2 style="font-family:'Sora',sans-serif;font-size:1rem;font-weight:700;margin:0 0 12px;">💰 Financial Requirements</h2>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;font-size:0.88rem;">
+      {% if fin.turnover_requirement %}
+      <div style="padding:12px;background:var(--surface);border-radius:8px;">
+        <div style="font-size:0.75rem;color:var(--muted);margin-bottom:2px;">Turnover Required</div>
+        <div style="font-weight:600;">{{ fin.turnover_requirement }}</div>
+        {% if fin.company_turnover_status %}
+        <span class="status-badge {{ fin_status_class }}" style="margin-top:4px;display:inline-block;">
+          {{ fin.company_turnover_status }}
+        </span>
+        {% endif %}
+      </div>
+      {% endif %}
+      {% if fin.emd_amount %}
+      <div style="padding:12px;background:var(--surface);border-radius:8px;">
+        <div style="font-size:0.75rem;color:var(--muted);margin-bottom:2px;">EMD Amount</div>
+        <div style="font-weight:600;">{{ fin.emd_amount }}</div>
+        {% if fin.emd_exemption_possible %}
+        <div style="font-size:0.75rem;color:var(--muted);margin-top:2px;">Exemption: {{ fin.emd_exemption_possible }}</div>
+        {% endif %}
+      </div>
+      {% endif %}
+      {% if fin.performance_guarantee %}
+      <div style="padding:12px;background:var(--surface);border-radius:8px;">
+        <div style="font-size:0.75rem;color:var(--muted);margin-bottom:2px;">Performance Guarantee</div>
+        <div style="font-weight:600;">{{ fin.performance_guarantee }}</div>
+      </div>
+      {% endif %}
+      {% if fin.payment_terms %}
+      <div style="padding:12px;background:var(--surface);border-radius:8px;">
+        <div style="font-size:0.75rem;color:var(--muted);margin-bottom:2px;">Payment Terms</div>
+        <div style="font-weight:600;">{{ fin.payment_terms }}</div>
+      </div>
+      {% endif %}
+      {% if fin.working_capital_risk %}
+      <div style="padding:12px;background:var(--surface);border-radius:8px;grid-column:span 2;">
+        <div style="font-size:0.75rem;color:var(--muted);margin-bottom:2px;">Working Capital Risk</div>
+        <div style="font-weight:600;">{{ fin.working_capital_risk }}</div>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- ── 7. Document Readiness ────────────────── -->
+  {% if report.document_readiness %}
+  <div class="report-section" style="background:var(--white);border-radius:14px;padding:24px;border:1px solid var(--border);margin-bottom:20px;">
+    <h2 style="font-family:'Sora',sans-serif;font-size:1rem;font-weight:700;margin:0 0 12px;">📄 Document Readiness</h2>
+    <div style="overflow-x:auto;">
+      <table style="width:100%;border-collapse:collapse;font-size:0.82rem;">
+        <thead>
+          <tr style="background:var(--surface);text-align:left;">
+            <th style="padding:8px 10px;font-weight:600;color:var(--muted);">Document</th>
+            <th style="padding:8px 10px;font-weight:600;color:var(--muted);">Required?</th>
+            <th style="padding:8px 10px;font-weight:600;color:var(--muted);">You Have</th>
+            <th style="padding:8px 10px;font-weight:600;color:var(--muted);">Status</th>
+            <th style="padding:8px 10px;font-weight:600;color:var(--muted);">Priority</th>
+            <th style="padding:8px 10px;font-weight:600;color:var(--muted);">Source</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for doc in report.document_readiness %}
+          {% set doc_st_class = 'doc-ready' if doc.status == 'Ready' else ('doc-missing' if doc.status == 'Missing' else 'doc-verify') %}
+          {% set doc_pr_class = 'priority-high' if doc.priority == 'High' else ('priority-medium' if doc.priority == 'Medium' else 'priority-low') %}
+          <tr style="border-top:1px solid var(--border);">
+            <td style="padding:8px 10px;font-weight:500;">{{ doc.document }}</td>
+            <td style="padding:8px 10px;">{% if doc.required %}✅{% else %}Optional{% endif %}</td>
+            <td style="padding:8px 10px;">{{ doc.company_has or 'Unknown' }}</td>
+            <td style="padding:8px 10px;">
+              <span class="status-badge {{ doc_st_class }}">{{ doc.status }}</span>
+            </td>
+            <td style="padding:8px 10px;">
+              <span class="priority-badge {{ doc_pr_class }}">{{ doc.priority or 'Low' }}</span>
+            </td>
+            <td style="padding:8px 10px;font-size:0.75rem;color:var(--muted);">
+              {% if doc.citation %}
+                {% if doc.citation.found %}
+                  {% if doc.citation.page %}Pg {{ doc.citation.page }}{% else %}Line {{ doc.citation.line }}{% endif %}
+                {% else %}
+                  Needs verification
+                {% endif %}
+              {% else %}
+                —
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- ── 8. Risk Analysis ────────────────────── -->
+  {% if report.risk_analysis %}
+  <div class="report-section" style="background:var(--white);border-radius:14px;padding:24px;border:1px solid var(--border);margin-bottom:20px;">
+    <h2 style="font-family:'Sora',sans-serif;font-size:1rem;font-weight:700;margin:0 0 12px;">⚠️ Risk Analysis</h2>
+    {% for risk in report.risk_analysis %}
+    {% set rk_card = 'risk-card-high' if risk.risk_level == 'High' else ('risk-card-mid' if risk.risk_level == 'Medium' else 'risk-card-low') %}
+    {% set rk_badge = 'risk-high' if risk.risk_level == 'High' else ('risk-mid' if risk.risk_level == 'Medium' else 'risk-low') %}
+    <div class="{{ rk_card }}" style="padding:14px;border-radius:10px;margin-bottom:10px;border:1px solid var(--border);">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+        <span style="font-weight:600;font-size:0.9rem;">{{ risk.risk }}</span>
+        <span class="risk-badge {{ rk_badge }}">{{ risk.risk_level }} Risk</span>
+      </div>
+      <div style="font-size:0.85rem;color:var(--text);margin-bottom:4px;">{{ risk.reason }}</div>
+      {% if risk.mitigation %}
+      <div style="font-size:0.85rem;color:var(--blue);">💡 Mitigation: {{ risk.mitigation }}</div>
+      {% endif %}
+      {% if risk.citation and risk.citation.found %}
+      <div style="font-size:0.75rem;color:var(--muted);margin-top:4px;">
+        📌 {% if risk.citation.page %}Pg {{ risk.citation.page }}{% else %}Line {{ risk.citation.line }}{% endif %}: "{{ risk.citation.quote[:60] }}{% if risk.citation.quote and risk.citation.quote|length > 60 %}...{% endif %}"
+      </div>
+      {% else %}
+      <div style="font-size:0.75rem;color:var(--muted);margin-top:4px;">Needs verification</div>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <!-- ── 9. Pre-Bid Questions ─────────────────── -->
+  {% if report.pre_bid_questions %}
+  <div class="report-section" style="background:var(--white);border-radius:14px;padding:24px;border:1px solid var(--border);margin-bottom:20px;">
+    <h2 style="font-family:'Sora',sans-serif;font-size:1rem;font-weight:700;margin:0 0 12px;">❓ Pre-Bid Questions</h2>
+    <p style="font-size:0.82rem;color:var(--muted);margin-bottom:12px;">Ask these during the pre-bid meeting for clarity.</p>
+    {% for pq in report.pre_bid_questions %}
+    <div style="padding:12px;background:var(--surface);border-radius:8px;margin-bottom:8px;">
+      <div style="font-weight:600;font-size:0.9rem;">{{ loop.index }}. {{ pq.question }}</div>
+      {% if pq.why_to_ask %}
+      <div style="font-size:0.8rem;color:var(--muted);margin-top:3px;">Why: {{ pq.why_to_ask }}</div>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <!-- ── 10. Action Plan ──────────────────────── -->
+  {% if report.action_plan %}
+  <div class="report-section" style="background:var(--white);border-radius:14px;padding:24px;border:1px solid var(--border);margin-bottom:20px;">
+    <h2 style="font-family:'Sora',sans-serif;font-size:1rem;font-weight:700;margin:0 0 12px;">🗓️ Action Plan</h2>
+    {% for action in report.action_plan %}
+    {% set ap_class = 'priority-high' if action.priority == 'High' else ('priority-medium' if action.priority == 'Medium' else 'priority-low') %}
+    <div style="display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--border);">
+      <span class="priority-badge {{ ap_class }}">{{ action.priority }}</span>
+      <div style="flex:1;">
+        <div style="font-size:0.9rem;font-weight:500;">{{ action.action }}</div>
+        {% if action.timeline %}
+        <div style="font-size:0.78rem;color:var(--muted);margin-top:2px;">⏰ {{ action.timeline }}</div>
+        {% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <!-- ── 11. Recommendations ──────────────────── -->
+  {% if report.recommendations %}
+  <div class="report-section" style="background:var(--white);border-radius:14px;padding:24px;border:1px solid var(--border);margin-bottom:20px;">
+    <h2 style="font-family:'Sora',sans-serif;font-size:1rem;font-weight:700;margin:0 0 12px;">💡 Recommendations</h2>
+    {% for rec in report.recommendations %}
+    <div style="padding:8px 0;border-bottom:1px solid var(--border);font-size:0.88rem;">
+      <span style="color:var(--blue);font-weight:600;">{{ loop.index }}.</span> {{ rec }}
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <!-- ── 12. Summary ──────────────────────────── -->
+  {% if report.summary %}
+  <div class="report-section" style="background:var(--surface);border-radius:14px;padding:20px;border:1px solid var(--border);margin-bottom:20px;">
+    <h2 style="font-family:'Sora',sans-serif;font-size:1rem;font-weight:700;margin:0 0 8px;">📝 Summary</h2>
+    <p style="font-size:0.9rem;line-height:1.6;margin:0;">{{ report.summary }}</p>
+  </div>
+  {% endif %}
+
+  <!-- ── Disclaimer ──────────────────────────── -->
+  <div style="font-size:0.78rem;color:var(--muted);padding:12px;background:var(--surface);border-radius:8px;margin-bottom:20px;">
+    ⚠️ {{ report.disclaimer or 'This is an AI-assisted tender analysis and should be manually verified before final bid submission.' }}
+  </div>
+
+  <!-- ── CTA Buttons ──────────────────────────── -->
+  <div class="report-section no-print" style="display:flex;gap:12px;margin-bottom:20px;flex-wrap:wrap;">
+    <button onclick="window.print()"
+      style="padding:12px 20px;border-radius:9px;font-size:0.88rem;font-weight:600;
+             background:var(--blue);color:white;border:none;cursor:pointer;">
+      🖨️ Print / Download Report
+    </button>
+    <a href="{{ calendly_url or '#' }}" target="_blank"
+      style="padding:12px 20px;border-radius:9px;font-size:0.88rem;font-weight:700;
+             background:#ea580c;color:white;text-decoration:none;">
+      👨‍💼 Book Expert Review
+    </a>
+    <a href="/analyze"
+      style="padding:12px 20px;border-radius:9px;font-size:0.88rem;font-weight:600;
+             background:white;color:var(--muted);border:1px solid var(--border);text-decoration:none;">
+      + Analyze Another
+    </a>
+  </div>
+
+  <!-- ── Expert Review CTA Banner ────────────── -->
+  <div class="no-print" style="background:linear-gradient(135deg,#fff7ed 0%,#ffedd5 100%);border-radius:14px;padding:20px 24px;
+       border:1px solid #fed7aa;margin-bottom:20px;">
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+      <span style="font-size:1.5rem;">👨‍💼</span>
+      <div style="flex:1;">
+        <h3 style="font-family:'Sora',sans-serif;font-size:0.95rem;font-weight:700;margin:0;">Need help deciding or preparing this bid?</h3>
+        <p style="font-size:0.85rem;color:#9a3412;margin-top:4px;">Book a free 15-minute expert review before submitting.</p>
+      </div>
+      <form method="POST" action="/lead/expert-review/{{ analysis_id }}" style="margin:0;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit"
+          style="padding:10px 20px;border-radius:9px;font-size:0.85rem;font-weight:700;
+                 background:#ea580c;color:white;border:none;cursor:pointer;">
+          Book Expert Review
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ── Feedback Form ────────────────────────── -->
+  <div class="no-print" style="background:var(--white);border-radius:14px;padding:24px;border:1px solid var(--border);margin-bottom:20px;">
+    <h2 style="font-family:'Sora',sans-serif;font-size:1rem;font-weight:700;margin:0 0 12px;">💬 Was this analysis useful?</h2>
+    <form method="POST" action="/feedback/{{ analysis_id }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div style="margin-bottom:14px;">
+        <div style="font-size:0.85rem;font-weight:500;margin-bottom:6px;">How useful was this report?</div>
+        <div style="display:flex;gap:8px;">
+          <label style="padding:8px 16px;border-radius:8px;border:1px solid var(--border);cursor:pointer;font-size:0.85rem;
+            background:var(--surface);">
+            <input type="radio" name="useful" value="Yes" style="margin-right:4px;"> Yes
+          </label>
+          <label style="padding:8px 16px;border-radius:8px;border:1px solid var(--border);cursor:pointer;font-size:0.85rem;
+            background:var(--surface);">
+            <input type="radio" name="useful" value="Somewhat" style="margin-right:4px;"> Somewhat
+          </label>
+          <label style="padding:8px 16px;border-radius:8px;border:1px solid var(--border);cursor:pointer;font-size:0.85rem;
+            background:var(--surface);">
+            <input type="radio" name="useful" value="No" style="margin-right:4px;"> No
+          </label>
+        </div>
+      </div>
+
+      <div style="margin-bottom:14px;">
+        <div style="font-size:0.85rem;font-weight:500;margin-bottom:6px;">Would you pay for expert review before submitting?</div>
+        <div style="display:flex;gap:8px;">
+          <label style="padding:8px 16px;border-radius:8px;border:1px solid var(--border);cursor:pointer;font-size:0.85rem;
+            background:var(--surface);">
+            <input type="radio" name="would_pay" value="Yes" style="margin-right:4px;"> Yes
+          </label>
+          <label style="padding:8px 16px;border-radius:8px;border:1px solid var(--border);cursor:pointer;font-size:0.85rem;
+            background:var(--surface);">
+            <input type="radio" name="would_pay" value="Maybe" style="margin-right:4px;"> Maybe
+          </label>
+          <label style="padding:8px 16px;border-radius:8px;border:1px solid var(--border);cursor:pointer;font-size:0.85rem;
+            background:var(--surface);">
+            <input type="radio" name="would_pay" value="No" style="margin-right:4px;"> No
+          </label>
+        </div>
+      </div>
+
+      <div style="margin-bottom:14px;">
+        <div style="font-size:0.85rem;font-weight:500;margin-bottom:6px;">What should we improve?</div>
+        <textarea name="comments" rows="3" placeholder="Your feedback..."
+          style="width:100%;padding:10px 14px;border:1px solid var(--border);border-radius:10px;font-size:0.88rem;resize:vertical;"></textarea>
+      </div>
+
+      <button type="submit"
+        style="padding:10px 20px;border-radius:9px;font-size:0.85rem;font-weight:600;
+               background:var(--blue);color:white;border:none;cursor:pointer;">
+        Submit Feedback
+      </button>
+    </form>
+  </div>
+
+</div>
+
+{% if request.args.get('print') %}
+<script>
+  window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 300); });
+</script>
+{% endif %}
+{% endblock %}
