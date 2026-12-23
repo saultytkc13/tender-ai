@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}TenderAI — Smart Tender Analysis for Indian SMEs{% endblock %}
-{% block meta_description %}TenderAI — AI-powered tender analysis for Indian SMEs. Upload any tender PDF and get eligibility score, bid recommendation, and risk analysis in seconds.{% endblock %}
+{% block meta_description %}TenderAI — AI-powered tender analysis for Indian SMEs. Upload any tender PDF and get eligibility score, bid recommendation, and risk analysis in minutes.{% endblock %}
 
 {% block content %}
 <!-- Hero -->
@@ -8,9 +8,9 @@
   <div style="position:absolute;inset:0;background:radial-gradient(ellipse 70% 60% at 30% 40%,rgba(30,111,232,0.15) 0%,transparent 65%),radial-gradient(ellipse 40% 50% at 80% 80%,rgba(59,139,255,0.08) 0%,transparent 60%);pointer-events:none;"></div>
   <div style="position:relative;max-width:700px;margin:0 auto;">
     <h1 style="font-family:'Sora',sans-serif;font-size:clamp(2rem,5vw,3rem);font-weight:800;color:white;margin:0 0 16px;letter-spacing:-0.03em;line-height:1.15;">
-      Analyse Tenders in <em style="font-style:normal;color:#3b8bff;">Seconds</em>
+      Analyse Tenders in <em style="font-style:normal;color:#3b8bff;">Minutes</em>
     </h1>
-    <p style="color:rgba(255,255,255,0.6);font-size:1.05rem;line-height:1.6;margin-bottom:32px;">Upload any government or private tender and instantly know your eligibility score, risk level, and whether you should bid — backed by direct citations.</p>
+    <p style="color:rgba(255,255,255,0.6);font-size:1.05rem;line-height:1.6;margin-bottom:32px;">Upload any government or private tender and find out your eligibility score, risk level, and whether you should bid — backed by direct citations.</p>
     <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap;">
       <a href="{% if session.get('user_id') %}/analyze{% else %}/register{% endif %}" style="font-family:'Sora',sans-serif;font-size:0.92rem;font-weight:700;color:var(--navy);
          background:#3b8bff;padding:14px 28px;border-radius:10px;text-decoration:none;
@@ -20,7 +20,7 @@
     </div>
     <div style="display:flex;gap:24px;justify-content:center;margin-top:28px;flex-wrap:wrap;">
       <span style="font-size:0.82rem;color:rgba(255,255,255,0.5);">✅ No credit card required</span>
-      <span style="font-size:0.82rem;color:rgba(255,255,255,0.5);">⚡ Results in under 30 seconds</span>
+      <span style="font-size:0.82rem;color:rgba(255,255,255,0.5);">⚡ Results in minutes</span>
       <span style="font-size:0.82rem;color:rgba(255,255,255,0.5);">🇮🇳 Built for Indian tenders</span>
     </div>
   </div>
@@ -42,7 +42,7 @@
     <div style="background:var(--white);border-radius:14px;padding:24px;border:1px solid var(--border);text-align:center;">
       <div style="font-family:'Sora',sans-serif;font-size:2rem;font-weight:800;color:var(--blue);margin-bottom:8px;">2</div>
       <h3 style="font-family:'Sora',sans-serif;font-size:0.95rem;font-weight:700;margin:0 0 6px;">AI Reads & Analyses</h3>
-      <p style="font-size:0.82rem;color:var(--muted);line-height:1.5;">Our AI scans every clause, extracts eligibility, and flags red flags — in seconds.</p>
+      <p style="font-size:0.82rem;color:var(--muted);line-height:1.5;">Our AI reads your tender, extracts eligibility criteria, and flags red flags — in minutes.</p>
     </div>
     <div style="background:var(--white);border-radius:14px;padding:24px;border:1px solid var(--border);text-align:center;">
       <div style="font-family:'Sora',sans-serif;font-size:2rem;font-weight:800;color:var(--blue);margin-bottom:8px;">3</div>
@@ -79,7 +79,7 @@
       <div style="padding:20px;border-radius:12px;background:var(--surface);border:1px solid var(--border);">
         <div style="font-size:1.3rem;margin-bottom:6px;">📌</div>
         <div style="font-size:0.9rem;font-weight:700;margin-bottom:4px;">Citation-Backed Results</div>
-        <div style="font-size:0.82rem;color:var(--muted);">Every finding links to the exact page and line in the tender document. Zero guesswork.</div>
+        <div style="font-size:0.82rem;color:var(--muted);">Quotes are checked against your tender and shown with their page number.</div>
       </div>
       <div style="padding:20px;border-radius:12px;background:var(--surface);border:1px solid var(--border);">
         <div style="font-size:1.3rem;margin-bottom:6px;">🚩</div>
@@ -99,16 +99,16 @@
 <div style="max-width:800px;margin:0 auto;padding:48px 24px;">
   <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:16px;text-align:center;">
     <div>
-      <div style="font-family:'Sora',sans-serif;font-size:1.8rem;font-weight:800;color:var(--blue);">30s</div>
-      <div style="font-size:0.78rem;color:var(--muted);">Avg analysis time</div>
+      <div style="font-family:'Sora',sans-serif;font-size:1.8rem;font-weight:800;color:var(--blue);">2</div>
+      <div style="font-size:0.78rem;color:var(--muted);">Steps: upload, then answer</div>
     </div>
     <div>
-      <div style="font-family:'Sora',sans-serif;font-size:1.8rem;font-weight:800;color:var(--blue);">100%</div>
-      <div style="font-size:0.78rem;color:var(--muted);">Citation-backed results</div>
+      <div style="font-family:'Sora',sans-serif;font-size:1.8rem;font-weight:800;color:var(--blue);">📌</div>
+      <div style="font-size:0.78rem;color:var(--muted);">Quotes checked against your tender</div>
     </div>
     <div>
-      <div style="font-family:'Sora',sans-serif;font-size:1.8rem;font-weight:800;color:var(--blue);">0</div>
-      <div style="font-size:0.78rem;color:var(--muted);">Manual reading required</div>
+      <div style="font-family:'Sora',sans-serif;font-size:1.8rem;font-weight:800;color:var(--blue);">4</div>
+      <div style="font-size:0.78rem;color:var(--muted);">Scores: eligibility, fit, risk, documents</div>
     </div>
     <div>
       <div style="font-family:'Sora',sans-serif;font-size:1.8rem;font-weight:800;">🇮🇳</div>

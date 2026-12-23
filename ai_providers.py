@@ -1,182 +1,224 @@
 """
 AI Provider Abstraction Layer
 ==============================
-Primary:  Groq API (fast, free tier)
-Fallback: Gemini API (optional — only used if GEMINI_API_KEY is set and Groq fails)
+Primary:  Groq API
+Fallback: Gemini API (optional — only used if GEMINI_API_KEY is set)
 
 Usage:
-    from ai_providers import call_ai, call_ai_json
-    result = call_ai(prompt, max_tokens=4000)
-    data   = call_ai_json(prompt, max_tokens=4000)
+    from ai_providers import call_ai_json, AIError
+    try:
+        data = call_ai_json(prompt, max_tokens=4000)
+    except AIError as e:
+        show_to_user(str(e))
 """
 
-import os
 import json
+import logging
+import math
+import os
 import re
+import time
+
+log = logging.getLogger(__name__)
 
 # ── Provider config ────────────────────────────────────────────
-AI_PROVIDER   = os.environ.get("AI_PROVIDER", "groq")
-GROQ_API_KEY  = os.environ.get("GROQ_API_KEY", "")
-GROQ_MODEL    = os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile")
+AI_PROVIDER    = os.environ.get("AI_PROVIDER", "groq")
+GROQ_API_KEY   = os.environ.get("GROQ_API_KEY", "")
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 
-GEMINI_API_KEY  = os.environ.get("GEMINI_API_KEY", "")
-GEMINI_MODEL    = os.environ.get("GEMINI_MODEL", "gemini-2.0-flash")
+DEFAULT_GROQ_MODEL   = "openai/gpt-oss-120b"
+DEFAULT_GEMINI_MODEL = "gemini-3.6-flash"
 
-# Public error string for the last failure
-LAST_ERROR = ""
+# Switched off by the provider. An old env var naming one of these would make
+# every analysis fail, so it is replaced.
+RETIRED_MODELS = {
+    "llama-3.3-70b-versatile": DEFAULT_GROQ_MODEL,
+    "gemini-2.0-flash": DEFAULT_GEMINI_MODEL,
+}
 
 
-def _set_error(msg: str):
-    global LAST_ERROR
-    LAST_ERROR = msg
+def _model(env_name: str, default: str) -> str:
+    name = os.environ.get(env_name) or default
+    if name in RETIRED_MODELS:
+        log.warning("%s=%s has been retired; using %s", env_name, name, RETIRED_MODELS[name])
+        return RETIRED_MODELS[name]
+    return name
 
 
-# ── JSON cleaning helper ──────────────────────────────────────
-def clean_json_response(raw: str) -> str:
-    """
-    Strip markdown code fences that AI sometimes wraps around JSON.
-    Handles: ```json { ... } ``` and ``` { ... } ```
-    """
-    raw = raw.strip()
-    raw = re.sub(r'^```(?:json)?\s*', '', raw, flags=re.IGNORECASE)
-    raw = re.sub(r'\s*```$', '', raw)
-    return raw.strip()
+GROQ_MODEL   = _model("GROQ_MODEL", DEFAULT_GROQ_MODEL)
+GEMINI_MODEL = _model("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
+
+# Your Groq tokens-per-minute limit for GROQ_MODEL (8000 on the free tier).
+# Groq rejects any single request whose prompt plus requested output is larger.
+# Raise this after upgrading: more of each tender is then analysed.
+AI_TOKEN_LIMIT = int(os.environ.get("AI_TOKEN_LIMIT") or 8000)
+
+# Longest we'll hold a web request open waiting for a rate limit to clear.
+MAX_RATE_LIMIT_WAIT = 60
+
+
+class AIError(Exception):
+    """An AI call failed. The message is written to be shown to the user."""
+
+
+class AITooLarge(AIError):
+    """The request is over the provider's size limit; a shorter one may work."""
+
+
+# Tender text is full of numbers, codes and tables, which take far more tokens
+# per character than prose, so count by kind of run rather than by length.
+_TOKEN_RUNS = re.compile(
+    r"(?P<caps>[A-Z]{2,}(?![a-z]))|(?P<word>[A-Za-z]+)|(?P<digits>\d+)"
+    r"|(?P<punct>([!-/:-@\[-`{-~])\5*)|(?P<gap>\n+| +(?=\d))|(?P<other>[^\x00-\x7f]+)")
+_CHARS_PER_TOKEN = {"caps": 4, "word": 6, "digits": 3, "punct": 4}
+
+
+def estimate_tokens(text: str) -> int:
+    """Token count without a tokenizer dependency, erring on the high side."""
+    total = 0.0
+    for match in _TOKEN_RUNS.finditer(text):
+        kind, length = match.lastgroup, len(match.group())
+        if kind == "gap":
+            total += 1
+        elif kind == "other":  # Hindi and other non-Latin scripts
+            total += length / 2
+        else:
+            total += math.ceil(length / _CHARS_PER_TOKEN[kind])
+    return int(total) + 1
 
 
 # ── Groq ──────────────────────────────────────────────────────
-def call_groq(prompt: str, max_tokens: int = 4000, temperature: float = 0.2) -> str | None:
-    """Call Groq API. Returns raw text or None on failure."""
+def call_groq(prompt: str, max_tokens: int, json_mode: bool = False) -> str:
+    """Call Groq. Returns the text of the reply ("" if Groq rejected it as bad JSON)."""
     if not GROQ_API_KEY:
-        _set_error("GROQ_API_KEY is not configured.")
-        return None
+        raise AIError("The AI service is not configured yet. Please contact support.")
 
+    from groq import APIError, APIStatusError, Groq
+
+    client = Groq(api_key=GROQ_API_KEY, timeout=60, max_retries=0)
+    params = {
+        "model": GROQ_MODEL,
+        "messages": [{"role": "user", "content": prompt}],
+        "temperature": 0.2,
+        "max_completion_tokens": max_tokens,
+    }
+    if json_mode:
+        params["response_format"] = {"type": "json_object"}
+    if GROQ_MODEL.startswith("openai/gpt-oss"):
+        # Reasoning uses the same output budget as the answer: keep it short.
+        params.update(reasoning_effort="low", include_reasoning=False)
+
+    for attempt in (1, 2):
+        try:
+            response = client.chat.completions.create(**params)
+            break
+        except APIStatusError as e:
+            log.error("Groq error %s: %s", e.status_code, e)
+            if e.status_code == 429:
+                wait = _retry_after(e)
+                if attempt == 1 and wait is not None and wait <= MAX_RATE_LIMIT_WAIT:
+                    time.sleep(wait)
+                    continue
+                raise AIError("The AI service has hit its usage limit. Please wait a few minutes and try again.")
+            if e.status_code == 413:
+                raise AITooLarge("This tender is too large for the current AI plan. "
+                                 "Try pasting only the eligibility and financial sections.")
+            if "json_validate_failed" in str(e):
+                return ""
+            raise AIError("The AI service rejected the request. Please try again later or contact support.")
+        except APIError as e:
+            log.error("Groq connection error: %s", e)
+            raise AIError("Couldn't reach the AI service. Please try again in a minute.")
+
+    choice = response.choices[0]
+    if choice.finish_reason == "length":
+        raise AIError("The AI ran out of space before finishing. Please try again.")
+    return (choice.message.content or "").strip()
+
+
+def _retry_after(error):
     try:
-        from groq import Groq
-        client = Groq(api_key=GROQ_API_KEY)
-        response = client.chat.completions.create(
-            model=GROQ_MODEL,
-            messages=[{"role": "user", "content": prompt}],
-            temperature=temperature,
-            max_tokens=max_tokens,
-        )
-        return response.choices[0].message.content.strip()
-
-    except Exception as e:
-        error_str = str(e).lower()
-        if "rate" in error_str or "429" in error_str or "limit" in error_str:
-            _set_error("Groq rate limit hit. Please try again in a minute.")
-        elif "context" in error_str or "token" in error_str or "too long" in error_str:
-            _set_error("Tender text is too long for Groq. Try pasting a shorter section or request manual review.")
-        else:
-            _set_error(f"Groq API error: {e}")
+        return max(0.0, float(error.response.headers.get("retry-after")))
+    except (AttributeError, TypeError, ValueError):
         return None
 
 
 # ── Gemini ─────────────────────────────────────────────────────
-def call_gemini(prompt: str, max_tokens: int = 8000, temperature: float = 0.2) -> str | None:
-    """Call Gemini API. Returns raw text or None on failure. Only used if key is set."""
+def call_gemini(prompt: str, max_tokens: int, json_mode: bool = False) -> str:
+    """Call Gemini. Only used if GEMINI_API_KEY is set."""
     if not GEMINI_API_KEY:
-        _set_error("GEMINI_API_KEY is not configured.")
-        return None
+        raise AIError("The AI service is not configured yet. Please contact support.")
 
     try:
-        import google.generativeai as genai
-        genai.configure(api_key=GEMINI_API_KEY)
-        model = genai.GenerativeModel(GEMINI_MODEL)
-        response = model.generate_content(
-            prompt,
-            generation_config=genai.types.GenerationConfig(
-                temperature=temperature,
-                max_output_tokens=max_tokens,
+        from google import genai
+        from google.genai import types
+
+        client = genai.Client(api_key=GEMINI_API_KEY,
+                              http_options=types.HttpOptions(timeout=90_000))
+        response = client.models.generate_content(
+            model=GEMINI_MODEL,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                # Gemini's thinking also counts against this limit.
+                max_output_tokens=max(max_tokens * 2, 8192),
+                response_mime_type="application/json" if json_mode else None,
             ),
         )
-        return response.text.strip()
-
+        text = response.text
     except Exception as e:
-        _set_error(f"Gemini API error: {e}")
-        return None
+        log.error("Gemini error: %s", e)
+        raise AIError("The backup AI service had a problem. Please try again in a few minutes.")
+
+    if not text:
+        raise AIError("The backup AI service returned nothing. Please try again.")
+    return text.strip()
 
 
 # ── Main entry point ──────────────────────────────────────────
-def call_ai(prompt: str, max_tokens: int = 4000, temperature: float = 0.2,
-            model_preference: str | None = None) -> str | None:
+def call_ai(prompt: str, max_tokens: int = 4000, json_mode: bool = False) -> str:
     """
-    Call AI with automatic fallback.
-
-    Priority:
-      1. model_preference if given (e.g. "gemini" for long texts)
-      2. AI_PROVIDER env var (default: groq)
-      3. Fallback to other provider if primary fails
-
-    Returns raw text response, or None if all providers fail.
-    Check ai_providers.LAST_ERROR for the last error message.
+    Call the preferred provider (AI_PROVIDER), falling back to the other one if
+    it is configured. Raises AIError with the preferred provider's message.
     """
-    _set_error("")
+    providers = [("Groq", GROQ_API_KEY, call_groq), ("Gemini", GEMINI_API_KEY, call_gemini)]
+    if AI_PROVIDER == "gemini":
+        providers.reverse()
+    configured = [(name, fn) for name, key, fn in providers if key]
+    if not configured:
+        raise AIError("The AI service is not configured yet. Please contact support.")
 
-    provider = model_preference or AI_PROVIDER
-
-    if provider == "gemini":
-        primary_fn, fallback_fn = call_gemini, call_groq
-        primary_name, fallback_name = "Gemini", "Groq"
-    else:
-        primary_fn, fallback_fn = call_groq, call_gemini
-        primary_name, fallback_name = "Groq", "Gemini"
-
-    # Try primary
-    print(f"[ai_providers] Trying {primary_name}...")
-    result = primary_fn(prompt, max_tokens=max_tokens, temperature=temperature)
-    if result is not None:
-        return result
-
-    # Primary failed — try fallback (only if other key exists)
-    if (fallback_fn == call_gemini and not GEMINI_API_KEY) or \
-       (fallback_fn == call_groq and not GROQ_API_KEY):
-        print(f"[ai_providers] {fallback_name} not configured, skipping fallback.")
-        return None
-
-    print(f"[ai_providers] {primary_name} failed, trying {fallback_name}...")
-    result = fallback_fn(prompt, max_tokens=max_tokens, temperature=temperature)
-    if result is not None:
-        return result
-
-    _set_error("AI service is temporarily busy. Please try again in a few minutes or request manual review.")
-    return None
-
-
-# ── JSON-specific call with auto-retry ────────────────────────
-def call_ai_json(prompt: str, max_tokens: int = 4000, retries: int = 1) -> dict | None:
-    """
-    Call AI and parse response as JSON.
-    If response is not valid JSON, retries once with strict reminder.
-    Returns parsed dict or None.
-    """
-    result = call_ai(prompt, max_tokens=max_tokens)
-    if result is None:
-        return None
-
-    cleaned = clean_json_response(result)
-    try:
-        return json.loads(cleaned)
-    except json.JSONDecodeError:
-        pass
-
-    # Retry once with strict instruction
-    if retries > 0:
-        print("[ai_providers] JSON parse failed, retrying with strict instruction...")
-        retry_prompt = (
-            prompt +
-            "\n\nIMPORTANT: Return ONLY valid JSON. No markdown. No explanation. No code fences. "
-            "No extra text before or after the JSON object."
-        )
-        result = call_ai(retry_prompt, max_tokens=max_tokens)
-        if result is None:
-            return None
-        cleaned = clean_json_response(result)
+    first_error = None
+    for name, fn in configured:
         try:
-            return json.loads(cleaned)
-        except json.JSONDecodeError as e:
-            _set_error(f"AI returned invalid JSON even after retry: {e}")
-            return None
+            return fn(prompt, max_tokens, json_mode)
+        except AIError as e:
+            log.warning("%s failed: %s", name, e)
+            first_error = first_error or e
+    raise first_error
 
-    _set_error("AI returned invalid JSON. Please try again.")
-    return None
+
+# ── JSON-specific call with one retry ─────────────────────────
+def parse_json_object(raw: str):
+    """The JSON object in a reply, ignoring code fences or chatter around it."""
+    start = raw.find("{")
+    if start == -1:
+        return None
+    try:
+        value, _ = json.JSONDecoder().raw_decode(raw, start)
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def call_ai_json(prompt: str, max_tokens: int = 4000) -> dict:
+    """Call AI and parse the reply as a JSON object, retrying once."""
+    data = parse_json_object(call_ai(prompt, max_tokens, json_mode=True))
+    if data is None:
+        log.warning("AI reply was not valid JSON, retrying")
+        data = parse_json_object(call_ai(
+            prompt + "\n\nIMPORTANT: Return ONLY one valid JSON object. No other text.",
+            max_tokens,
+        ))
+    if data is None:
+        raise AIError("The AI returned an unreadable answer. Please try again.")
+    return data

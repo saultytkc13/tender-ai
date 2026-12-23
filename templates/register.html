@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Register — TenderAI{% endblock %}
-{% block meta_description %}Create your free TenderAI account and start analysing tenders in seconds.{% endblock %}
+{% block meta_description %}Create your free TenderAI account and start analysing tenders in minutes.{% endblock %}
 
 {% block content %}
 <style>
@@ -226,7 +226,7 @@
     <div class="left-content">
       <a href="/" class="left-logo"><em>Tender</em>AI</a>
       <h2>Start winning <em>more tenders</em></h2>
-      <p>Create your free account and get AI-powered bid recommendations in seconds. The more accurate your profile, the better your analysis.</p>
+      <p>Create your free account and get AI-powered bid recommendations in minutes. The more accurate your profile, the better your analysis.</p>
       <div class="left-features">
         <div class="left-feat">
           <div class="left-feat-icon">🎯</div>
@@ -234,11 +234,11 @@
         </div>
         <div class="left-feat">
           <div class="left-feat-icon">📌</div>
-          <p><strong>Citation-backed</strong> — every finding linked to the source</p>
+          <p><strong>Citation-backed</strong> — quotes checked against your tender</p>
         </div>
         <div class="left-feat">
           <div class="left-feat-icon">⚡</div>
-          <p><strong>Results in seconds</strong> — upload and decide</p>
+          <p><strong>Results in minutes</strong> — upload and decide</p>
         </div>
       </div>
     </div>
@@ -302,12 +302,12 @@
         <div class="field-row">
           <div class="field">
             <label class="field-label" for="reg-turnover">Annual Turnover (₹ Lakhs)</label>
-            <input id="reg-turnover" name="turnover" type="number"
+            <input id="reg-turnover" name="turnover" type="number" step="any" min="0"
               class="field-input" placeholder="e.g. 200"/>
           </div>
           <div class="field">
             <label class="field-label" for="reg-exp">Years of Experience</label>
-            <input id="reg-exp" name="experience" type="number"
+            <input id="reg-exp" name="experience" type="number" step="any" min="0"
               class="field-input" placeholder="e.g. 5"/>
           </div>
         </div>

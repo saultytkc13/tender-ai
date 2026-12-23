@@ -9,6 +9,9 @@ import secrets
 import bcrypt
 from supabase import create_client, Client
 
+# bcrypt ignores (and since version 5 rejects) anything past 72 bytes.
+MAX_PASSWORD_BYTES = 72
+
 
 def get_admin_client() -> Client:
     """Get Supabase client with service role key (bypasses RLS)."""
@@ -23,6 +26,16 @@ def get_admin_client() -> Client:
     return create_client(url, key)
 
 
+def _find_user(admin: Client, email: str, columns: str = "id, email") -> dict | None:
+    """The account for an email, whether or not the capitals match what was typed."""
+    result = admin.table("users") \
+                  .select(columns) \
+                  .in_("email", list({email, email.lower()})) \
+                  .execute()
+    rows = result.data or []
+    return next((r for r in rows if r["email"] == email), rows[0] if rows else None)
+
+
 # ── Register ──────────────────────────────────────────────────
 
 def register_user(email: str, password: str) -> dict:
@@ -30,13 +43,9 @@ def register_user(email: str, password: str) -> dict:
     try:
         admin = get_admin_client()
 
-        existing = admin.table("users") \
-                        .select("id") \
-                        .eq("email", email) \
-                        .execute()
-
-        if existing.data:
+        if _find_user(admin, email):
             return {"success": False, "error": "Email already registered"}
+        email = email.lower()
 
         password_hash = bcrypt.hashpw(
             password.encode("utf-8"),
@@ -54,7 +63,7 @@ def register_user(email: str, password: str) -> dict:
 
     except Exception as e:
         print(f"[auth] Register error: {e}")
-        return {"success": False, "error": str(e)}
+        return {"success": False, "error": "Registration failed. Please try again."}
 
 
 # ── Login ─────────────────────────────────────────────────────
@@ -64,17 +73,14 @@ def login_user(email: str, password: str) -> dict:
     try:
         admin = get_admin_client()
 
-        result = admin.table("users") \
-                      .select("id, email, password_hash, role") \
-                      .eq("email", email) \
-                      .execute()
+        user = _find_user(admin, email, "id, email, password_hash, role")
 
-        if not result.data:
+        if not user:
             return {"success": False, "error": "Invalid email or password"}
 
-        user = result.data[0]
-
-        if bcrypt.checkpw(password.encode("utf-8"), user["password_hash"].encode("utf-8")):
+        # Cut to 72 bytes: how older bcrypt versions hashed longer passwords.
+        if bcrypt.checkpw(password.encode("utf-8")[:MAX_PASSWORD_BYTES],
+                          user["password_hash"].encode("utf-8")):
             safe_user = {
                 "id": user["id"],
                 "email": user["email"],
@@ -91,22 +97,13 @@ def login_user(email: str, password: str) -> dict:
 
 # ── Password Reset ────────────────────────────────────────────
 
-def create_reset_token(email: str) -> str | None:
-    """Create a password reset token. Returns token or None if user not found."""
+def create_reset_token(email: str) -> tuple | None:
+    """(stored email, new token) for an existing account, or None."""
     try:
-        admin = get_admin_client()
-
-        # Check if user exists
-        result = admin.table("users") \
-                      .select("id") \
-                      .eq("email", email) \
-                      .execute()
-
-        if not result.data:
+        user = _find_user(get_admin_client(), email)
+        if not user:
             return None  # User not found — don't reveal this
-
-        token = secrets.token_urlsafe(32)
-        return token
+        return user["email"], secrets.token_urlsafe(32)
 
     except Exception as e:
         print(f"[auth] Create reset token error: {e}")
@@ -132,4 +129,4 @@ def update_password(email: str, new_password: str) -> dict:
 
     except Exception as e:
         print(f"[auth] Update password error: {e}")
-        return {"success": False, "error": str(e)}
+        return {"success": False, "error": "Could not update the password."}
